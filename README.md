@@ -337,6 +337,8 @@ Add to `~/.config/zed/settings.json`:
 | `list_environments` | List environments within a product |
 | `get_environment` | Get details of a specific environment, including its latest version with stats |
 
+Set `include_metrics=false` on `get_organization` to retrieve the same organization identity fields without running live counts.
+
 `list_products` supports cursor pagination with `limit` and `after`. Responses include `hasMore` and `endCursor`; pass `endCursor` as `after` to fetch the next page.
 
 Product responses include lightweight repository import metadata when available. `list_products` also includes a compact Jira defaults summary; `get_product`, `list_environments`, and `get_environment` include per-environment `jiraDefaults` without invoking the heavier ticketing status scan.
@@ -433,6 +435,8 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 
 `get_ticketing_status` supports independent cursors for products, policies, and created-ticket scans with `products_after`, `policies_after`, and `ticket_links_after`. Responses include `productsEndCursor`, `policiesEndCursor`, and `ticketsEndCursor`. Set `include_created_tickets=false` for configuration-only lookups that should skip the component vulnerability ticket-link scan.
 
+For ticket pages without the exact finding count, set `include_ticket_scan_count=false`. The response omits `ticketsScannedCount` and still includes `createdTickets`, `ticketsHasMore`, and `ticketsEndCursor`. The option works with and without `product_id`.
+
 ### Licenses
 
 | Tool | Description |
@@ -448,7 +452,8 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 | `version:///{version_id}/vulnerabilities` | All vulnerabilities in a version |
 | `version:///{version_id}/doctor-results` | SBOM Doctor findings for a version |
 | `environment:///{environment_id}/latest-version` | Most recent version |
-| `organization:///summary` | Organization overview |
+| `organization:///summary` | Organization identity and live metrics |
+| `organization:///identity` | Organization identity without live metrics |
 | `vulnerability:///{cve_id}` | Vulnerability details by CVE |
 
 ## Security

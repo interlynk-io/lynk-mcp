@@ -102,6 +102,7 @@ type TicketingStatusInput struct {
 	TicketsFirst          int
 	TicketsAfter          string
 	IncludeCreatedTickets *bool
+	SkipTicketScanCount   bool
 }
 
 // TicketingStatus contains ticketing provider configuration and policy application details.
@@ -478,6 +479,9 @@ func (c *Client) GetTicketingStatus(ctx context.Context, input TicketingStatusIn
 		"policiesFirst":  defaultPositive(input.PoliciesFirst, 50),
 		"ticketsFirst":   defaultPositive(input.TicketsFirst, 500),
 		"includeTickets": includeTickets,
+	}
+	if input.SkipTicketScanCount {
+		vars["skipTicketScanCount"] = true
 	}
 	if input.PoliciesAfter != "" {
 		vars["policiesAfter"] = input.PoliciesAfter

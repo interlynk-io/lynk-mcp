@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/interlynk-io/lynk-mcp/internal/api"
+	mcpclient "github.com/mark3labs/mcp-go/client"
 	mcpg "github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -49,6 +50,96 @@ type fakeLynkClient struct {
 	ticketingStatusInput         api.TicketingStatusInput
 	createSupportLevelInput      api.CreateComponentSupportLevelInput
 	updateSupportLevelInput      api.UpdateComponentSupportLevelInput
+}
+
+func (f *fakeLynkClient) GetOrganization(_ context.Context, includeMetrics bool) (*api.Organization, error) {
+	org := &api.Organization{ID: "org-1", Name: "Example"}
+	if includeMetrics {
+		org.Metrics = &api.OrganizationMetrics{ComponentCount: 5}
+	}
+	return org, nil
+}
+
+func TestQueryShapes_RegisteredToolsAndResources(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	backend := &fakeLynkClient{}
+	server := NewServer(nil, nil)
+	server.client = backend
+	client, err := mcpclient.NewInProcessClient(server.mcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	if err := client.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	init := mcpg.InitializeRequest{Params: mcpg.InitializeParams{
+		ProtocolVersion: mcpg.LATEST_PROTOCOL_VERSION,
+		ClientInfo:      mcpg.Implementation{Name: "query-shapes-test", Version: "1"},
+	}}
+	if _, err := client.Initialize(ctx, init); err != nil {
+		t.Fatal(err)
+	}
+
+	call := func(t *testing.T, name string, args map[string]interface{}) map[string]interface{} {
+		t.Helper()
+		result, err := client.CallTool(ctx, mcpg.CallToolRequest{Params: mcpg.CallToolParams{Name: name, Arguments: args}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.IsError {
+			t.Fatalf("%s returned a tool error: %#v", name, result.Content)
+		}
+		return toolResultMap(t, result)
+	}
+
+	full := call(t, "get_organization", nil)
+	if metrics, ok := full["metrics"].(map[string]interface{}); !ok || metrics["componentCount"] != float64(5) {
+		t.Fatalf("default tool response is missing live metrics: %#v", full)
+	}
+	identity := call(t, "get_organization", map[string]interface{}{"include_metrics": false})
+	for _, tc := range []struct {
+		uri  string
+		want map[string]interface{}
+	}{
+		{"organization:///summary", full},
+		{"organization:///identity", identity},
+	} {
+		resource, err := client.ReadResource(ctx, mcpg.ReadResourceRequest{Params: mcpg.ReadResourceParams{URI: tc.uri}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(resource.Contents) != 1 {
+			t.Fatalf("%s returned %d contents, want one", tc.uri, len(resource.Contents))
+		}
+		content, ok := mcpg.AsTextResourceContents(resource.Contents[0])
+		if !ok || content.URI != tc.uri {
+			t.Fatalf("unexpected resource content: %#v", resource.Contents[0])
+		}
+		var got map[string]interface{}
+		if err := json.Unmarshal([]byte(content.Text), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s payload = %#v, want %#v", tc.uri, got, tc.want)
+		}
+	}
+	delete(full, "metrics")
+	if !reflect.DeepEqual(full, identity) {
+		t.Fatalf("lightweight organization should return every identity field: %#v", identity)
+	}
+
+	tickets := call(t, "get_ticketing_status", nil)
+	if backend.ticketingStatusInput.SkipTicketScanCount || tickets["ticketsScannedCount"] != float64(500) {
+		t.Fatalf("default tool response is missing the ticket scan count: %#v", tickets)
+	}
+	withoutCount := call(t, "get_ticketing_status", map[string]interface{}{"include_ticket_scan_count": false})
+	delete(tickets, "ticketsScannedCount")
+	if !backend.ticketingStatusInput.SkipTicketScanCount || !reflect.DeepEqual(tickets, withoutCount) {
+		t.Fatalf("lightweight ticket page changed fields other than the count: %#v", withoutCount)
+	}
 }
 
 func (f *fakeLynkClient) CreateComponentSupportLevel(ctx context.Context, input api.CreateComponentSupportLevelInput) (*api.ComponentSupportLevelResult, error) {

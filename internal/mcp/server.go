@@ -24,7 +24,7 @@ import (
 )
 
 type lynkClient interface {
-	GetOrganization(ctx context.Context) (*api.Organization, error)
+	GetOrganization(ctx context.Context, includeMetrics bool) (*api.Organization, error)
 	ListLabels(ctx context.Context, input api.ListLabelsInput) (*api.LabelsResult, error)
 	ListProducts(ctx context.Context, input api.ListProductsInput) (*api.ProductsResult, error)
 	GetProduct(ctx context.Context, id string) (*api.Product, error)
@@ -111,6 +111,7 @@ func (s *Server) registerTools() {
 	// Organization tools
 	s.mcp.AddTool(mcp.NewTool("get_organization",
 		mcp.WithDescription("Get current organization information including metrics"),
+		mcp.WithBoolean("include_metrics", mcp.Description("Include live organization metrics (default: true). Set false for identity only.")),
 	), s.handleGetOrganization)
 
 	s.mcp.AddTool(mcp.NewTool("list_labels",
@@ -580,6 +581,7 @@ func (s *Server) registerTools() {
 		mcp.WithNumber("ticket_links_limit", mcp.Description("Maximum number of component vulnerabilities to scan for created ticket links (default: 500)")),
 		mcp.WithString("ticket_links_after", mcp.Description("Cursor for the next created-ticket scan page")),
 		mcp.WithBoolean("include_created_tickets", mcp.Description("Whether to scan component vulnerabilities for created ticket links (default: true)")),
+		mcp.WithBoolean("include_ticket_scan_count", mcp.Description("Include the exact count of findings eligible for the ticket scan (default: true). Set false to omit ticketsScannedCount while retaining ticket pagination.")),
 	), s.handleGetTicketingStatus)
 
 	// License tools
@@ -647,6 +649,15 @@ func (s *Server) registerResources() {
 			mcp.WithTemplateMIMEType("application/json"),
 		),
 		s.handleOrganizationSummaryResource,
+	)
+
+	s.mcp.AddResourceTemplate(
+		mcp.NewResourceTemplate(
+			"organization:///identity",
+			"Organization identity",
+			mcp.WithTemplateMIMEType("application/json"),
+		),
+		s.handleOrganizationIdentityResource,
 	)
 
 	s.mcp.AddResourceTemplate(

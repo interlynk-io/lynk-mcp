@@ -16,6 +16,8 @@ package api
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,5 +50,38 @@ func TestGetBasicOrganization_UsesMinimalQuery(t *testing.T) {
 		if strings.Contains(query, field) {
 			t.Fatalf("basic organization query should not request %s: %s", field, query)
 		}
+	}
+}
+
+func TestGetOrganization_CanSkipLiveMetrics(t *testing.T) {
+	const identity = `"id":"org-1","name":"Example","email":"ops@example.com","url":"https://example.com","status":"approved","tier":"enterprise","updatedAt":"2026-04-16T23:00:09Z"`
+	gql := &fakeGraphQLExecutor{pages: []string{
+		`{"organization":{` + identity + `},"organizationMetric":{"projectCount":2,"versionCount":3,"componentCount":4,"vulnsMetric":{"high":5}}}`,
+		`{"organization":{` + identity + `}}`,
+	}}
+	client := &Client{gql: gql}
+
+	full, err := client.GetOrganization(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lightweight, err := client.GetOrganization(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gql.queries[0], "organizationMetric") || strings.Contains(gql.queries[1], "organizationMetric") {
+		t.Fatalf("unexpected organization selections: %q", gql.queries)
+	}
+	for _, field := range []string{"id", "name", "email", "url", "status", "tier", "updatedAt"} {
+		if !slices.Contains(strings.Fields(gql.queries[1]), field) {
+			t.Errorf("identity query did not select %q", field)
+		}
+	}
+	if full.Name != "Example" || full.Metrics == nil || full.Metrics.ComponentCount != 4 {
+		t.Fatalf("unexpected organization with metrics: %#v", full)
+	}
+	full.Metrics = nil
+	if !reflect.DeepEqual(full, lightweight) {
+		t.Fatalf("identity response = %#v, want %#v", lightweight, full)
 	}
 }
