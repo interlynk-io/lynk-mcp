@@ -29,8 +29,8 @@ import (
 // Tool handler implementations
 
 func (s *Server) handleGetOrganization(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	includeMetrics, specified := toolArguments(request)["include_metrics"].(bool)
-	org, err := s.client.GetOrganization(ctx, !specified || includeMetrics)
+	includeMetrics, _ := toolArguments(request)["include_metrics"].(bool)
+	org, err := s.client.GetOrganization(ctx, includeMetrics)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to get organization: %v", err)), nil
 	}
@@ -1974,16 +1974,14 @@ func (s *Server) handleGetTicketingStatus(ctx context.Context, request mcp.CallT
 	if includeCreatedTickets, ok := args["include_created_tickets"].(bool); ok {
 		input.IncludeCreatedTickets = &includeCreatedTickets
 	}
-	if includeTicketScanCount, ok := args["include_ticket_scan_count"].(bool); ok {
-		input.SkipTicketScanCount = !includeTicketScanCount
-	}
+	input.IncludeTicketScanCount, _ = args["include_ticket_scan_count"].(bool)
 
 	status, err := s.client.GetTicketingStatus(ctx, input)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to get ticketing status: %v", err)), nil
 	}
 
-	return formatResult(formatTicketingStatus(status, !input.SkipTicketScanCount))
+	return formatResult(formatTicketingStatus(status, input.IncludeTicketScanCount))
 }
 
 func (s *Server) handleListLicenses(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {

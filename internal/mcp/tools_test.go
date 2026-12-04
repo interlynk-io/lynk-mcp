@@ -95,11 +95,11 @@ func TestQueryShapes_RegisteredToolsAndResources(t *testing.T) {
 		return toolResultMap(t, result)
 	}
 
-	full := call(t, "get_organization", nil)
+	identity := call(t, "get_organization", nil)
+	full := call(t, "get_organization", map[string]interface{}{"include_metrics": true})
 	if metrics, ok := full["metrics"].(map[string]interface{}); !ok || metrics["componentCount"] != float64(5) {
-		t.Fatalf("default tool response is missing live metrics: %#v", full)
+		t.Fatalf("explicit metrics response is missing live metrics: %#v", full)
 	}
-	identity := call(t, "get_organization", map[string]interface{}{"include_metrics": false})
 	for _, tc := range []struct {
 		uri  string
 		want map[string]interface{}
@@ -131,14 +131,17 @@ func TestQueryShapes_RegisteredToolsAndResources(t *testing.T) {
 		t.Fatalf("lightweight organization should return every identity field: %#v", identity)
 	}
 
-	tickets := call(t, "get_ticketing_status", nil)
-	if backend.ticketingStatusInput.SkipTicketScanCount || tickets["ticketsScannedCount"] != float64(500) {
-		t.Fatalf("default tool response is missing the ticket scan count: %#v", tickets)
+	withoutCount := call(t, "get_ticketing_status", nil)
+	if backend.ticketingStatusInput.IncludeTicketScanCount {
+		t.Fatal("default ticketing request unexpectedly included a count")
 	}
-	withoutCount := call(t, "get_ticketing_status", map[string]interface{}{"include_ticket_scan_count": false})
+	tickets := call(t, "get_ticketing_status", map[string]interface{}{"include_ticket_scan_count": true})
+	if !backend.ticketingStatusInput.IncludeTicketScanCount || tickets["ticketsScannedCount"] != float64(500) {
+		t.Fatalf("explicit ticket count is missing: %#v", tickets)
+	}
 	delete(tickets, "ticketsScannedCount")
-	if !backend.ticketingStatusInput.SkipTicketScanCount || !reflect.DeepEqual(tickets, withoutCount) {
-		t.Fatalf("lightweight ticket page changed fields other than the count: %#v", withoutCount)
+	if !reflect.DeepEqual(tickets, withoutCount) {
+		t.Fatalf("default ticket page changed fields other than the count: %#v", withoutCount)
 	}
 }
 

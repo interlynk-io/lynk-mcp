@@ -980,7 +980,7 @@ const (
 
 	// TicketingStatusQuery fetches Jira configuration and ticketing policy application status.
 	TicketingStatusQuery = `
-		query GetTicketingStatus($productsFirst: Int, $productsAfter: String, $policiesFirst: Int, $policiesAfter: String, $ticketsFirst: Int, $ticketsAfter: String, $includeTickets: Boolean!, $skipTicketScanCount: Boolean! = false) {
+		query GetTicketingStatus($productsFirst: Int, $productsAfter: String, $policiesFirst: Int, $policiesAfter: String, $ticketsFirst: Int, $ticketsAfter: String, $includeTickets: Boolean!, $includeTicketScanCount: Boolean! = false) {
 			organization {
 				connections {
 					nodes {
@@ -1141,7 +1141,7 @@ const (
 						updatedAt
 					}
 				}
-				totalCount @skip(if: $skipTicketScanCount)
+				totalCount @include(if: $includeTicketScanCount)
 				pageInfo {
 					hasNextPage
 					endCursor
@@ -1152,7 +1152,7 @@ const (
 
 	// ProductTicketingStatusQuery fetches ticketing status for one product/repository.
 	ProductTicketingStatusQuery = `
-		query GetProductTicketingStatus($productId: Uuid!, $policiesFirst: Int, $policiesAfter: String, $ticketsFirst: Int, $ticketsAfter: String, $includeTickets: Boolean!, $skipTicketScanCount: Boolean! = false) {
+		query GetProductTicketingStatus($productId: Uuid!, $policiesFirst: Int, $policiesAfter: String, $ticketsFirst: Int, $ticketsAfter: String, $includeTickets: Boolean!, $includeTicketScanCount: Boolean! = false) {
 			organization {
 				connections {
 					nodes {
@@ -1280,7 +1280,7 @@ const (
 							updatedAt
 						}
 					}
-					totalCount @skip(if: $skipTicketScanCount)
+					totalCount @include(if: $includeTicketScanCount)
 					pageInfo {
 						hasNextPage
 						endCursor

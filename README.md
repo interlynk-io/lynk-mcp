@@ -331,13 +331,13 @@ Add to `~/.config/zed/settings.json`:
 
 | Tool | Description |
 |------|-------------|
-| `get_organization` | Get current organization information including metrics |
+| `get_organization` | Get current organization identity, with optional live metrics |
 | `list_products` | List all products in the organization |
 | `get_product` | Get details of a specific product including its environments |
 | `list_environments` | List environments within a product |
 | `get_environment` | Get details of a specific environment, including its latest version with stats |
 
-Set `include_metrics=false` on `get_organization` to retrieve the same organization identity fields without running live counts.
+`get_organization` returns identity fields by default. If your workflow reads the `metrics` field returned by earlier versions, pass `include_metrics=true` to keep receiving it.
 
 `list_products` supports cursor pagination with `limit` and `after`. Responses include `hasMore` and `endCursor`; pass `endCursor` as `after` to fetch the next page.
 
@@ -435,7 +435,7 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 
 `get_ticketing_status` supports independent cursors for products, policies, and created-ticket scans with `products_after`, `policies_after`, and `ticket_links_after`. Responses include `productsEndCursor`, `policiesEndCursor`, and `ticketsEndCursor`. Set `include_created_tickets=false` for configuration-only lookups that should skip the component vulnerability ticket-link scan.
 
-For ticket pages without the exact finding count, set `include_ticket_scan_count=false`. The response omits `ticketsScannedCount` and still includes `createdTickets`, `ticketsHasMore`, and `ticketsEndCursor`. The option works with and without `product_id`.
+Ticket pages include `createdTickets`, `ticketsHasMore`, and `ticketsEndCursor` by default. If your workflow reads `ticketsScannedCount` from earlier versions, pass `include_ticket_scan_count=true` to keep receiving the exact finding count. The option works with and without `product_id`.
 
 ### Licenses
 

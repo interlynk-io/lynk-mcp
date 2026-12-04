@@ -110,8 +110,8 @@ func (s *Server) Serve() error {
 func (s *Server) registerTools() {
 	// Organization tools
 	s.mcp.AddTool(mcp.NewTool("get_organization",
-		mcp.WithDescription("Get current organization information including metrics"),
-		mcp.WithBoolean("include_metrics", mcp.Description("Include live organization metrics (default: true). Set false for identity only.")),
+		mcp.WithDescription("Get current organization identity, with optional live metrics"),
+		mcp.WithBoolean("include_metrics", mcp.Description("Include live organization metrics (default: false)")),
 	), s.handleGetOrganization)
 
 	s.mcp.AddTool(mcp.NewTool("list_labels",
@@ -581,7 +581,7 @@ func (s *Server) registerTools() {
 		mcp.WithNumber("ticket_links_limit", mcp.Description("Maximum number of component vulnerabilities to scan for created ticket links (default: 500)")),
 		mcp.WithString("ticket_links_after", mcp.Description("Cursor for the next created-ticket scan page")),
 		mcp.WithBoolean("include_created_tickets", mcp.Description("Whether to scan component vulnerabilities for created ticket links (default: true)")),
-		mcp.WithBoolean("include_ticket_scan_count", mcp.Description("Include the exact count of findings eligible for the ticket scan (default: true). Set false to omit ticketsScannedCount while retaining ticket pagination.")),
+		mcp.WithBoolean("include_ticket_scan_count", mcp.Description("Include ticketsScannedCount, the exact count of findings eligible for the ticket scan (default: false)")),
 	), s.handleGetTicketingStatus)
 
 	// License tools
