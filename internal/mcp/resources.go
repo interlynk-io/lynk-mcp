@@ -282,31 +282,20 @@ func (s *Server) handleEnvironmentLatestVersionResource(ctx context.Context, req
 }
 
 func (s *Server) handleOrganizationSummaryResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	org, err := s.client.GetOrganization(ctx)
+	return s.readOrganizationResource(ctx, request, true)
+}
+
+func (s *Server) handleOrganizationIdentityResource(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+	return s.readOrganizationResource(ctx, request, false)
+}
+
+func (s *Server) readOrganizationResource(ctx context.Context, request mcp.ReadResourceRequest, includeMetrics bool) ([]mcp.ResourceContents, error) {
+	org, err := s.client.GetOrganization(ctx, includeMetrics)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get organization: %w", err)
 	}
 
-	output := map[string]interface{}{
-		"id":        org.ID,
-		"name":      org.Name,
-		"email":     org.Email,
-		"url":       org.URL,
-		"status":    org.Status,
-		"tier":      org.Tier,
-		"updatedAt": org.UpdatedAt,
-	}
-
-	if org.Metrics != nil {
-		output["metrics"] = map[string]interface{}{
-			"projectCount":   org.Metrics.ProjectCount,
-			"versionCount":   org.Metrics.VersionCount,
-			"componentCount": org.Metrics.ComponentCount,
-			"vulnsMetric":    org.Metrics.VulnsMetric,
-		}
-	}
-
-	jsonData, err := json.MarshalIndent(output, "", "  ")
+	jsonData, err := json.MarshalIndent(formatOrganization(org), "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal organization: %w", err)
 	}
