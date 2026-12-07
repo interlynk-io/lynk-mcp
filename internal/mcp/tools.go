@@ -29,11 +29,16 @@ import (
 // Tool handler implementations
 
 func (s *Server) handleGetOrganization(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	org, err := s.client.GetOrganization(ctx)
+	includeMetrics, _ := toolArguments(request)["include_metrics"].(bool)
+	org, err := s.client.GetOrganization(ctx, includeMetrics)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to get organization: %v", err)), nil
 	}
 
+	return formatResult(formatOrganization(org))
+}
+
+func formatOrganization(org *api.Organization) map[string]interface{} {
 	result := map[string]interface{}{
 		"id":        org.ID,
 		"name":      org.Name,
@@ -53,7 +58,7 @@ func (s *Server) handleGetOrganization(ctx context.Context, request mcp.CallTool
 		}
 	}
 
-	return formatResult(result)
+	return result
 }
 
 func (s *Server) handleListLabels(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1969,13 +1974,14 @@ func (s *Server) handleGetTicketingStatus(ctx context.Context, request mcp.CallT
 	if includeCreatedTickets, ok := args["include_created_tickets"].(bool); ok {
 		input.IncludeCreatedTickets = &includeCreatedTickets
 	}
+	input.IncludeTicketScanCount, _ = args["include_ticket_scan_count"].(bool)
 
 	status, err := s.client.GetTicketingStatus(ctx, input)
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to get ticketing status: %v", err)), nil
 	}
 
-	return formatResult(formatTicketingStatus(status))
+	return formatResult(formatTicketingStatus(status, input.IncludeTicketScanCount))
 }
 
 func (s *Server) handleListLicenses(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -2480,17 +2486,19 @@ func maxInt(left, right int) int {
 	return right
 }
 
-func formatTicketingStatus(status *api.TicketingStatus) map[string]interface{} {
+func formatTicketingStatus(status *api.TicketingStatus, includeTicketScanCount bool) map[string]interface{} {
 	result := map[string]interface{}{
-		"productsTotalCount":  status.ProductsTotalCount,
-		"productsHasMore":     status.ProductsHasNextPage,
-		"productsEndCursor":   status.ProductsEndCursor,
-		"policiesTotalCount":  status.PoliciesTotalCount,
-		"policiesHasMore":     status.PoliciesHasNextPage,
-		"policiesEndCursor":   status.PoliciesEndCursor,
-		"ticketsScannedCount": status.TicketsScannedCount,
-		"ticketsHasMore":      status.TicketsHasNextPage,
-		"ticketsEndCursor":    status.TicketsEndCursor,
+		"productsTotalCount": status.ProductsTotalCount,
+		"productsHasMore":    status.ProductsHasNextPage,
+		"productsEndCursor":  status.ProductsEndCursor,
+		"policiesTotalCount": status.PoliciesTotalCount,
+		"policiesHasMore":    status.PoliciesHasNextPage,
+		"policiesEndCursor":  status.PoliciesEndCursor,
+		"ticketsHasMore":     status.TicketsHasNextPage,
+		"ticketsEndCursor":   status.TicketsEndCursor,
+	}
+	if includeTicketScanCount {
+		result["ticketsScannedCount"] = status.TicketsScannedCount
 	}
 
 	connections := make([]map[string]interface{}, len(status.Connections))

@@ -75,8 +75,8 @@ func (c *Client) GetBasicOrganization(ctx context.Context) (*Organization, error
 	}, nil
 }
 
-// GetOrganization fetches the current organization information
-func (c *Client) GetOrganization(ctx context.Context) (*Organization, error) {
+// GetOrganization fetches the current organization identity and, when requested, its live metrics.
+func (c *Client) GetOrganization(ctx context.Context, includeMetrics bool) (*Organization, error) {
 	var result struct {
 		Organization struct {
 			ID        string    `json:"id"`
@@ -95,11 +95,15 @@ func (c *Client) GetOrganization(ctx context.Context) (*Organization, error) {
 		} `json:"organizationMetric"`
 	}
 
-	if err := c.gql.Execute(ctx, graphql.OrganizationQuery, nil, &result); err != nil {
+	query := graphql.OrganizationIdentityQuery
+	if includeMetrics {
+		query = graphql.OrganizationQuery
+	}
+	if err := c.gql.Execute(ctx, query, nil, &result); err != nil {
 		return nil, err
 	}
 
-	return &Organization{
+	org := &Organization{
 		ID:        result.Organization.ID,
 		Name:      result.Organization.Name,
 		Email:     result.Organization.Email,
@@ -107,11 +111,14 @@ func (c *Client) GetOrganization(ctx context.Context) (*Organization, error) {
 		Status:    result.Organization.Status,
 		Tier:      result.Organization.Tier,
 		UpdatedAt: result.Organization.UpdatedAt,
-		Metrics: &OrganizationMetrics{
+	}
+	if includeMetrics {
+		org.Metrics = &OrganizationMetrics{
 			ProjectCount:   result.OrganizationMetric.ProjectCount,
 			VersionCount:   result.OrganizationMetric.VersionCount,
 			ComponentCount: result.OrganizationMetric.ComponentCount,
 			VulnsMetric:    result.OrganizationMetric.VulnsMetric,
-		},
-	}, nil
+		}
+	}
+	return org, nil
 }

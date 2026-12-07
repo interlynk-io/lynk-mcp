@@ -94,14 +94,15 @@ type LicensesResult struct {
 
 // TicketingStatusInput contains parameters for fetching ticketing visibility.
 type TicketingStatusInput struct {
-	ProductID             string
-	ProductsFirst         int
-	ProductsAfter         string
-	PoliciesFirst         int
-	PoliciesAfter         string
-	TicketsFirst          int
-	TicketsAfter          string
-	IncludeCreatedTickets *bool
+	ProductID              string
+	ProductsFirst          int
+	ProductsAfter          string
+	PoliciesFirst          int
+	PoliciesAfter          string
+	TicketsFirst           int
+	TicketsAfter           string
+	IncludeCreatedTickets  *bool
+	IncludeTicketScanCount bool
 }
 
 // TicketingStatus contains ticketing provider configuration and policy application details.
@@ -478,6 +479,9 @@ func (c *Client) GetTicketingStatus(ctx context.Context, input TicketingStatusIn
 		"policiesFirst":  defaultPositive(input.PoliciesFirst, 50),
 		"ticketsFirst":   defaultPositive(input.TicketsFirst, 500),
 		"includeTickets": includeTickets,
+	}
+	if input.IncludeTicketScanCount {
+		vars["includeTicketScanCount"] = true
 	}
 	if input.PoliciesAfter != "" {
 		vars["policiesAfter"] = input.PoliciesAfter

@@ -16,8 +16,55 @@ package api
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
+
+func TestGetTicketingStatus_CountRequiresOptIn(t *testing.T) {
+	const connection = `"componentVulns":{"nodes":[{"id":"finding-1","externalIssueTrackerLinks":[{"id":"link-1","issueKey":"SEC-1"}]}],"pageInfo":{"hasNextPage":true,"endCursor":"next"}}`
+	for _, tc := range []struct {
+		name, productID, response string
+	}{
+		{"organization", "", `{` + connection + `}`},
+		{"product", "product-1", `{"projectGroup":{"id":"product-1",` + connection + `}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withCount := strings.Replace(tc.response, `"pageInfo":`, `"totalCount":42,"pageInfo":`, 1)
+			gql := &fakeGraphQLExecutor{pages: []string{tc.response, withCount}}
+			client := &Client{gql: gql}
+			input := TicketingStatusInput{ProductID: tc.productID, TicketsAfter: "previous"}
+			status, err := client.GetTicketingStatus(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, exists := gql.requests[0]["includeTicketScanCount"]; exists {
+				t.Fatal("default request should omit the count")
+			}
+			if !status.TicketsHasNextPage || status.TicketsEndCursor != "next" || len(status.CreatedTickets) != 1 || status.CreatedTickets[0].ID != "link-1" {
+				t.Fatalf("default ticket page should contain ticket data and pagination: %#v", status)
+			}
+
+			input.IncludeTicketScanCount = true
+			status, err = client.GetTicketingStatus(t.Context(), input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := gql.requests[1]
+			if request["includeTicketScanCount"] != true || request["includeTickets"] != true || request["ticketsAfter"] != "previous" || request["ticketsFirst"] != 500 {
+				t.Fatalf("unexpected scan variables: %#v", request)
+			}
+			query := gql.queries[1]
+			for _, selection := range []string{"$includeTicketScanCount: Boolean! = false", "totalCount @include(if: $includeTicketScanCount)", "hasNextPage", "endCursor"} {
+				if !strings.Contains(query, selection) {
+					t.Errorf("ticket query missing %q", selection)
+				}
+			}
+			if status.TicketsScannedCount != 42 {
+				t.Fatalf("explicit ticket count = %d, want 42", status.TicketsScannedCount)
+			}
+		})
+	}
+}
 
 func TestGetTicketingStatus_MapsJiraConfigProductsAndPolicies(t *testing.T) {
 	gql := &fakeGraphQLExecutor{
@@ -306,9 +353,10 @@ func TestGetTicketingStatus_ProductFilterKeepsOnlyMatchingPolicyInclusions(t *te
 	client := &Client{gql: gql}
 
 	status, err := client.GetTicketingStatus(context.Background(), TicketingStatusInput{
-		ProductID:     "product-1",
-		PoliciesAfter: "policies-cursor-1",
-		TicketsAfter:  "tickets-cursor-1",
+		ProductID:              "product-1",
+		PoliciesAfter:          "policies-cursor-1",
+		TicketsAfter:           "tickets-cursor-1",
+		IncludeTicketScanCount: true,
 	})
 	if err != nil {
 		t.Fatalf("GetTicketingStatus returned error: %v", err)
