@@ -16,8 +16,74 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
+
+func TestAddSecurityIncidentMarkers_MapsInputsErrorsAndSavedPurl(t *testing.T) {
+	tests := []struct {
+		name       string
+		inputs     []SecurityIncidentMarkerInput
+		response   string
+		wantErrors []string
+		wantPurls  []string
+	}{
+		{
+			name:   "validation_errors",
+			inputs: []SecurityIncidentMarkerInput{{MarkerType: "component_identity", Purl: "pkg:pypi/name-space/foo@1#sub"}},
+			response: `{"addSecurityIncidentMarkers":{"markers":null,"errors":[
+				"Purl unsupported_subpath. Remove the subpath from the package URL.",
+				"Purl prohibited_namespace. Remove the namespace because this package URL type prohibits it."
+			]}}`,
+			wantErrors: []string{
+				"Purl unsupported_subpath. Remove the subpath from the package URL.",
+				"Purl prohibited_namespace. Remove the namespace because this package URL type prohibits it.",
+			},
+		},
+		{
+			name: "saved_purls",
+			inputs: []SecurityIncidentMarkerInput{
+				{MarkerType: "component_identity", Purl: "pkg:deb/debian/package@1?Distro=debian-12&arch=amd64"},
+				{MarkerType: "component_identity", Purl: "pkg:npm/foo@1?vcs_url=git%2Bhttps://github.com/x/foo"},
+			},
+			response: `{"addSecurityIncidentMarkers":{"markers":[
+				{"id":"marker-1","markerType":"component_identity","purl":"pkg:deb/debian/package@1?arch=amd64&distro=debian-12"},
+				{"id":"marker-2","markerType":"component_identity","purl":"pkg:npm/foo@1?vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fx%2Ffoo"}
+			],"errors":[]}}`,
+			wantErrors: []string{},
+			wantPurls: []string{
+				"pkg:deb/debian/package@1?arch=amd64&distro=debian-12",
+				"pkg:npm/foo@1?vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fx%2Ffoo",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gql := &fakeGraphQLExecutor{pages: []string{tt.response}}
+			client := &Client{gql: gql}
+			result, err := client.AddSecurityIncidentMarkers(context.Background(), "incident-1", tt.inputs)
+			if err != nil {
+				t.Fatalf("AddSecurityIncidentMarkers returned error: %v", err)
+			}
+			wantVariables := map[string]interface{}{"securityIncidentId": "incident-1", "markers": tt.inputs}
+			if len(gql.requests) != 1 || !reflect.DeepEqual(gql.requests[0], wantVariables) {
+				t.Fatalf("requests = %#v, want one call with %#v", gql.requests, wantVariables)
+			}
+			if !reflect.DeepEqual(result.Errors, tt.wantErrors) {
+				t.Errorf("errors = %#v, want %#v", result.Errors, tt.wantErrors)
+			}
+			if len(result.Markers) != len(tt.wantPurls) {
+				t.Fatalf("markers = %#v, want %d saved markers", result.Markers, len(tt.wantPurls))
+			}
+			for i, marker := range result.Markers {
+				if marker.Purl != tt.wantPurls[i] {
+					t.Errorf("markers[%d].purl = %q, want saved value %q", i, marker.Purl, tt.wantPurls[i])
+				}
+			}
+		})
+	}
+}
 
 func TestUpdateSecurityIncident_MapsInputsAndResult(t *testing.T) {
 	gql := &fakeGraphQLExecutor{
@@ -83,7 +149,7 @@ func TestWithdrawSecurityIncidentMarkers_MapsInputsAndResults(t *testing.T) {
 					"markers": [
 						{
 							"id": "marker-1",
-							"markerType": "purl",
+							"markerType": "component_identity",
 							"purl": "pkg:npm/example@1.0.0",
 							"componentName": "",
 							"componentVersion": "",

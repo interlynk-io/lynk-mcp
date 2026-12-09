@@ -463,7 +463,7 @@ func (s *Server) registerTools() {
 	), s.handleUpdateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("add_security_incident_markers",
-		mcp.WithDescription("Add markers to a security incident. Supply valid package URLs without subpaths; see purl authoring rules. Use the returned purl as the saved value. For active/resolved incidents, marker additions queue impact scanning. Requires confirm=true."),
+		mcp.WithDescription("Add incident markers (confirm=true); active/resolved incidents queue impact scanning. When supplying purl, follow the purl field description and use the returned purl as the saved value."),
 		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true to add markers")),
 		mcp.WithString("security_incident_id", mcp.Required(), mcp.Description("The UUID of the security incident")),
 		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and purl/component_name/component_version/github_url"), mcp.Items(map[string]interface{}{

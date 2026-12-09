@@ -26,7 +26,7 @@ import (
 func addIncidentMarkersRequest(purls ...string) mcpg.CallToolRequest {
 	markers := make([]interface{}, len(purls))
 	for i, purl := range purls {
-		markers[i] = map[string]interface{}{"marker_type": "purl", "purl": purl}
+		markers[i] = map[string]interface{}{"marker_type": "component_identity", "purl": purl}
 	}
 	return mcpg.CallToolRequest{Params: mcpg.CallToolParams{Arguments: map[string]interface{}{
 		"confirm":              true,
@@ -106,7 +106,7 @@ func TestHandleAddSecurityIncidentMarkers_APIErrors(t *testing.T) {
 					}
 					wantInputs := make([]api.SecurityIncidentMarkerInput, len(purls))
 					for i, purl := range purls {
-						wantInputs[i] = api.SecurityIncidentMarkerInput{MarkerType: "purl", Purl: purl}
+						wantInputs[i] = api.SecurityIncidentMarkerInput{MarkerType: "component_identity", Purl: purl}
 					}
 					if client.addIncidentMarkersCalls != 1 || client.addIncidentMarkersID != "incident-1" || !reflect.DeepEqual(client.addIncidentMarkersInput, wantInputs) {
 						t.Fatalf("API calls = %d, incident = %q, inputs = %#v; want one call for incident-1 with %#v", client.addIncidentMarkersCalls, client.addIncidentMarkersID, client.addIncidentMarkersInput, wantInputs)
@@ -121,7 +121,7 @@ func TestHandleAddSecurityIncidentMarkers_ReturnSavedPurl(t *testing.T) {
 	inputPurl := "pkg:deb/debian/package@1?Distro=debian-12&arch=amd64"
 	savedPurl := "pkg:deb/debian/package@1?arch=amd64&distro=debian-12"
 	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{
-		Markers: []api.SecurityIncidentMarker{{ID: "marker-1", MarkerType: "purl", Purl: savedPurl, Active: true}},
+		Markers: []api.SecurityIncidentMarker{{ID: "marker-1", MarkerType: "component_identity", Purl: savedPurl, Active: true}},
 	}}
 	server := &Server{client: client}
 
@@ -132,7 +132,7 @@ func TestHandleAddSecurityIncidentMarkers_ReturnSavedPurl(t *testing.T) {
 	if result.IsError {
 		t.Fatalf("unexpected tool error: %#v", result.Content)
 	}
-	wantInputs := []api.SecurityIncidentMarkerInput{{MarkerType: "purl", Purl: inputPurl}}
+	wantInputs := []api.SecurityIncidentMarkerInput{{MarkerType: "component_identity", Purl: inputPurl}}
 	if !reflect.DeepEqual(client.addIncidentMarkersInput, wantInputs) {
 		t.Fatalf("API inputs = %#v, want %#v", client.addIncidentMarkersInput, wantInputs)
 	}
