@@ -197,6 +197,28 @@ func TestHandleSaveSecurityIncidentRuleRevision_PreservesOmissionAndNull(t *test
 	}
 }
 
+func TestHandleSaveSecurityIncidentRuleRevision_PreservesUnknownNestedKeys(t *testing.T) {
+	for _, tt := range []struct {
+		name, field, target, message string
+		value                        interface{}
+	}{
+		{"conditions", "conditions", "conditions", "InputObject 'SecurityIncidentRuleConditionsInput' doesn't accept argument 'distro'", map[string]interface{}{"sourcePackage": map[string]interface{}{"name": "xz"}, "distro": []interface{}{"debian-12"}}},
+		{"fix_evidence", "fix_evidence", "fixEvidence", "InputObject 'SecurityIncidentFixEvidenceInput' doesn't accept argument 'typo'", []interface{}{map[string]interface{}{"artifactPurl": "pkg:deb/xz@1", "typo": "invalid"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &advisoryClient{err: errors.New(tt.message)}
+			args := map[string]interface{}{"confirm": true, "advisory_id": "advisory", "rule_key": "binary", tt.field: tt.value}
+			result, err := (&Server{client: client}).handleSaveSecurityIncidentRuleRevision(context.Background(), advisoryRequest(args))
+			if !reflect.DeepEqual(client.input[tt.target], tt.value) {
+				t.Fatalf("nested API input = %#v, want %#v", client.input[tt.target], tt.value)
+			}
+			if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, tt.message) {
+				t.Fatalf("lost API input error: result=%#v err=%v", result, err)
+			}
+		})
+	}
+}
+
 func TestHandlePublishSecurityIncidentRuleRevision_RequiresEachAttestation(t *testing.T) {
 	for _, field := range []string{"rule_evidence", "marker_relevance", "match_methods", "coverage_limits"} {
 		for _, value := range []interface{}{nil, false, "true"} {
@@ -217,8 +239,9 @@ func TestHandlePublishSecurityIncidentRuleRevision_RequiresEachAttestation(t *te
 
 func TestHandleAddSecurityIncidentMarkers_MapsRuleLinksAndExactArtifact(t *testing.T) {
 	artifact := "  SHA256:AbC\n"
+	reason := "unsupported_match_method"
 	refs := []interface{}{map[string]interface{}{"advisory_stable_identifier": "operator/id;100%", "rule_key": "binary"}}
-	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{{ID: "saved", ArtifactIdentifier: &artifact, RuleRefs: refs, AdvisoryIdentifiers: []string{"CVE-1"}, Evaluable: true}}}}
+	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{{ID: "saved", ArtifactIdentifier: &artifact, RuleRefs: refs, AdvisoryIdentifiers: []string{"CVE-1"}, Evaluable: false, NotEvaluableReason: &reason}}}}
 	request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "artifact_identifier": artifact, "rule_refs": refs}}})
 	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
 	if err != nil || result.IsError {
@@ -229,7 +252,7 @@ func TestHandleAddSecurityIncidentMarkers_MapsRuleLinksAndExactArtifact(t *testi
 		t.Fatalf("inputs=%#v", client.addIncidentMarkersInput)
 	}
 	marker := toolResultMap(t, result)["markers"].([]interface{})[0].(map[string]interface{})
-	if marker["artifactIdentifier"] != artifact || !reflect.DeepEqual(marker["ruleRefs"], refs) || marker["evaluable"] != true || marker["notEvaluableReason"] != nil || !reflect.DeepEqual(marker["advisoryIdentifiers"], []interface{}{"CVE-1"}) {
+	if marker["artifactIdentifier"] != artifact || !reflect.DeepEqual(marker["ruleRefs"], refs) || marker["evaluable"] != false || marker["notEvaluableReason"] != reason || !reflect.DeepEqual(marker["advisoryIdentifiers"], []interface{}{"CVE-1"}) {
 		t.Fatalf("saved=%#v", marker)
 	}
 	client.addIncidentMarkersResult = &api.AddSecurityIncidentMarkersResult{Errors: []string{"unknown_rule_ref"}}

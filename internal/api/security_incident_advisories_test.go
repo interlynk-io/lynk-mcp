@@ -21,6 +21,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/interlynk-io/lynk-mcp/internal/graphql"
 )
 
 func TestSecurityIncidentAdvisoryWrites_MapsRelayInputsAndPayloads(t *testing.T) {
@@ -62,7 +64,7 @@ func TestSecurityIncidentAdvisoryWrites_MapsRelayInputsAndPayloads(t *testing.T)
 				}
 				fields := []string{"advisory", "stableIdentifier", "identifiers", "title", "sourceUrl"}
 				if operation.field != "saveSecurityIncidentAdvisory" {
-					fields = strings.Fields("revision id ruleKey revisionNumber published evidence confirmationReference exposure confidence conditions fixEvidence recommendationKind recommendation supportedMatchMethods coverageLimits markerIds createdAt createdById reviewedAt reviewedById reviewedBy advisorySnapshot")
+					fields = append(strings.Fields("revision id ruleKey revisionNumber published evidence confirmationReference exposure confidence conditions fixEvidence recommendationKind recommendation supportedMatchMethods coverageLimits markerIds createdAt createdById reviewedAt reviewedById advisorySnapshot"), "reviewedBy { id }")
 				}
 				if operation.field == "publishSecurityIncidentRuleRevision" {
 					fields = append(fields, strings.Fields("coverageSummary stableIdentifier identifiers title sourceUrl ruleRevisionId validatedIndicatorCount")...)
@@ -130,18 +132,11 @@ func TestGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 		if operator {
 			payload = `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary"}],"creationGate":{"allowed":true},"advisories":[{"rules":[{"key":"binary","creationGate":{"allowed":true},"latestRevision":{"published":true},"publishedRevision":{"id":"reviewed"},"revisions":[{"id":"reviewed"}]}]}],"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":[{"advisory_stable_identifier":"CVE-1","rule_key":"binary"}],"advisoryIdentifiers":["CVE-1"],"evaluable":true,"notEvaluableReason":null}]}`
 		}
-		gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":` + payload + `}`, `{"securityIncidents":[` + payload + `]}`}}
+		gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":` + payload + `}`}}
 		client := &Client{gql: gql}
 		incident, err := client.GetSecurityIncident(context.Background(), "incident")
 		if err != nil {
 			t.Fatal(err)
-		}
-		listed, err := client.ListSecurityIncidents(context.Background(), ListSecurityIncidentsInput{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(*incident, listed[0]) {
-			t.Fatal("shared list mapping differs")
 		}
 		var raw map[string]interface{}
 		if err := json.Unmarshal([]byte(payload), &raw); err != nil {
@@ -165,10 +160,33 @@ func TestGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 			t.Fatalf("visibility = %#v", marker)
 		}
 		for _, query := range gql.queries {
-			for _, field := range []string{"coverageSummary", "conditions", "creationGate", "advisories", "rules", "latestRevision", "publishedRevision", "revisions", "evidence", "reviewedBy", "artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
+			for _, field := range []string{"coverageSummary", "conditions", "creationGate", "advisories", "rules", "latestRevision", "publishedRevision", "revisions", "evidence", "reviewedBy { id }", "artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
 				if !strings.Contains(query, field) {
 					t.Errorf("query omits %s", field)
 				}
+			}
+		}
+	}
+}
+
+func TestSecurityIncidentQueries_ScopesReviewFieldsToDetail(t *testing.T) {
+	for name, query := range map[string]string{
+		"list":    graphql.SecurityIncidentsQuery,
+		"create":  graphql.SecurityIncidentCreateMutation,
+		"update":  graphql.SecurityIncidentUpdateMutation,
+		"publish": graphql.SecurityIncidentPublishMutation,
+		"resolve": graphql.SecurityIncidentResolveMutation,
+		"archive": graphql.SecurityIncidentArchiveMutation,
+		"rerun":   graphql.SecurityIncidentRerunImpactScanMutation,
+	} {
+		for _, field := range []string{"coverageSummary", "creationGate", "advisories", "latestRevision", "publishedRevision", "revisions"} {
+			if strings.Contains(query, field) {
+				t.Errorf("%s unexpectedly selects %s", name, field)
+			}
+		}
+		for _, field := range []string{"artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
+			if !strings.Contains(query, field) {
+				t.Errorf("%s omits shared marker field %s", name, field)
 			}
 		}
 	}

@@ -116,9 +116,6 @@ const securityIncidentFields = `
 	lastUpdatedAt
 	createdAt
 	updatedAt
-	creationGate
-	coverageSummary { ` + securityIncidentCoverageFields + ` }
-	advisories { ` + securityIncidentAdvisoryFields + ` }
 	markers {
 		id
 		markerType
@@ -210,6 +207,9 @@ const (
 		query SecurityIncident($id: Uuid!) {
 			securityIncident(id: $id) {
 				` + securityIncidentFields + `
+				creationGate
+				coverageSummary { ` + securityIncidentCoverageFields + ` }
+				advisories { ` + securityIncidentAdvisoryFields + ` }
 			}
 		}
 	`

@@ -115,18 +115,31 @@ func mapAdvisoryToolInput(args map[string]interface{}, fields map[string]string)
 		}
 	}
 	if conditions, ok := input["conditions"].(map[string]interface{}); ok {
-		input["conditions"] = mapAdvisoryToolInput(conditions, map[string]string{"distros": "distros", "architectures": "architectures", "source_package": "sourcePackage", "requires_bundled_relationship": "requiresBundledRelationship"})
+		input["conditions"] = mapAdvisoryNestedInput(conditions, map[string]string{"source_package": "sourcePackage", "requires_bundled_relationship": "requiresBundledRelationship"})
 	}
 	if fixes, ok := input["fixEvidence"].([]interface{}); ok {
 		mapped := make([]interface{}, len(fixes))
 		for i, value := range fixes {
 			if fix, ok := value.(map[string]interface{}); ok {
-				mapped[i] = mapAdvisoryToolInput(fix, map[string]string{"kind": "kind", "artifact_purl": "artifactPurl", "digest": "digest", "reference": "reference"})
+				mapped[i] = mapAdvisoryNestedInput(fix, map[string]string{"artifact_purl": "artifactPurl"})
 			} else {
 				mapped[i] = value
 			}
 		}
 		input["fixEvidence"] = mapped
+	}
+	return input
+}
+
+// Preserve unknown nested keys so GraphQL can reject invalid input shapes.
+func mapAdvisoryNestedInput(args map[string]interface{}, fields map[string]string) map[string]interface{} {
+	input := make(map[string]interface{}, len(args))
+	for name, value := range args {
+		target, mapped := fields[name]
+		if !mapped {
+			target = name
+		}
+		input[target] = value
 	}
 	return input
 }
