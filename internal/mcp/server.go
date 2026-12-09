@@ -463,14 +463,14 @@ func (s *Server) registerTools() {
 	), s.handleUpdateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("add_security_incident_markers",
-		mcp.WithDescription("Add markers to a security incident. For active/resolved incidents, marker additions queue impact scanning. Requires confirm=true."),
+		mcp.WithDescription("Add markers to a security incident. Supply valid package URLs without subpaths; see purl authoring rules. Use the returned purl as the saved value. For active/resolved incidents, marker additions queue impact scanning. Requires confirm=true."),
 		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true to add markers")),
 		mcp.WithString("security_incident_id", mcp.Required(), mcp.Description("The UUID of the security incident")),
 		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and purl/component_name/component_version/github_url"), mcp.Items(map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"marker_type":       map[string]interface{}{"type": "string"},
-				"purl":              map[string]interface{}{"type": "string"},
+				"purl":              map[string]interface{}{"type": "string", "description": "Valid package URL without a subpath. Qualifiers must survive normalization: use %2B for a literal + in a qualifier value and omit empty or duplicate qualifiers. Omit namespaces for bitnami, cargo, chrome-extension, nuget, oci, otp, pub and pypi. Use the returned purl as the saved value."},
 				"component_name":    map[string]interface{}{"type": "string"},
 				"component_version": map[string]interface{}{"type": "string"},
 				"github_url":        map[string]interface{}{"type": "string"},
