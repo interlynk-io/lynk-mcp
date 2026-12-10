@@ -53,6 +53,11 @@ type fakeLynkClient struct {
 	addIncidentMarkersInput      []api.SecurityIncidentMarkerInput
 	addIncidentMarkersResult     *api.AddSecurityIncidentMarkersResult
 	addIncidentMarkersCalls      int
+	withdrawMarkersResult        *api.SecurityIncidentMarkersResult
+}
+
+func (f *fakeLynkClient) WithdrawSecurityIncidentMarkers(_ context.Context, _ string, _ []string) (*api.SecurityIncidentMarkersResult, error) {
+	return f.withdrawMarkersResult, nil
 }
 
 func (f *fakeLynkClient) AddSecurityIncidentMarkers(ctx context.Context, incidentID string, markers []api.SecurityIncidentMarkerInput) (*api.AddSecurityIncidentMarkersResult, error) {

@@ -197,6 +197,16 @@ func TestHandleSaveSecurityIncidentRuleRevision_PreservesOmissionAndNull(t *test
 	}
 }
 
+func TestHandleSaveSecurityIncidentRuleRevision_PreservesCpeMethods(t *testing.T) {
+	for _, methods := range [][]interface{}{{"cpe"}, {"cpe", "purl"}} {
+		client := &advisoryClient{result: &api.SecurityIncidentAdvisoryResult{Revision: map[string]interface{}{"supportedMatchMethods": methods}}}
+		result, err := (&Server{client: client}).handleSaveSecurityIncidentRuleRevision(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "advisory_id": "advisory", "rule_key": "binary", "supported_match_methods": methods}))
+		if err != nil || result.IsError || !reflect.DeepEqual(client.input["supportedMatchMethods"], methods) || !reflect.DeepEqual(toolResultMap(t, result)["revision"].(map[string]interface{})["supportedMatchMethods"], methods) {
+			t.Fatalf("input=%#v result=%#v err=%v", client.input, result, err)
+		}
+	}
+}
+
 func TestHandleSaveSecurityIncidentRuleRevision_PreservesUnknownNestedKeys(t *testing.T) {
 	for _, tt := range []struct {
 		name, field, target, message string
@@ -265,10 +275,10 @@ func TestHandleAddSecurityIncidentMarkers_MapsRuleLinksAndExactArtifact(t *testi
 func TestHandleGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 	for _, operator := range []bool{true, false} {
 		artifact := " exact "
-		incident := &api.SecurityIncident{CoverageSummary: []map[string]interface{}{{"conditions": map[string]interface{}{"source_package": map[string]interface{}{"name": "xz"}}}}, Advisories: []map[string]interface{}{}, Markers: []api.SecurityIncidentMarker{{ArtifactIdentifier: &artifact, Evaluable: true, AdvisoryIdentifiers: []string{}}}}
+		incident := &api.SecurityIncident{CoverageSummary: []map[string]interface{}{{"conditions": map[string]interface{}{"source_package": map[string]interface{}{"name": "xz"}}, "supportedMatchMethods": []interface{}{"cpe", "purl"}}}, Advisories: []map[string]interface{}{}, Markers: []api.SecurityIncidentMarker{{ArtifactIdentifier: &artifact, Evaluable: true, AdvisoryIdentifiers: []string{}}}}
 		if operator {
 			incident.CreationGate = map[string]interface{}{"allowed": true}
-			incident.Advisories = []map[string]interface{}{{"rules": []interface{}{map[string]interface{}{"key": "binary", "creationGate": map[string]interface{}{"allowed": true}, "latestRevision": map[string]interface{}{"published": true}, "publishedRevision": map[string]interface{}{"id": "reviewed"}, "revisions": []interface{}{}}}}}
+			incident.Advisories = []map[string]interface{}{{"rules": []interface{}{map[string]interface{}{"key": "binary", "creationGate": map[string]interface{}{"allowed": true}, "latestRevision": map[string]interface{}{"published": true, "supportedMatchMethods": []interface{}{"cpe"}}, "publishedRevision": map[string]interface{}{"id": "reviewed", "supportedMatchMethods": []interface{}{"cpe"}}, "revisions": []interface{}{map[string]interface{}{"supportedMatchMethods": []interface{}{"cpe"}}}}}}}
 			incident.Markers[0].RuleRefs = []interface{}{map[string]interface{}{"advisory_stable_identifier": "CVE-1", "rule_key": "binary"}}
 			incident.Markers[0].AdvisoryIdentifiers = []string{"CVE-1"}
 		}

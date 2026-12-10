@@ -16,9 +16,95 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestAddSecurityIncidentMarkers_PreservesCpeInput(t *testing.T) {
+	escaped := ` cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:literal\*\?:* `
+	empty := ""
+	inputs := []SecurityIncidentMarkerInput{{MarkerType: "component_identity", Cpe: &escaped}, {MarkerType: "component_identity", Cpe: &empty}, {MarkerType: "component_identity"}}
+	gql := &fakeGraphQLExecutor{pages: []string{`{"addSecurityIncidentMarkers":{"markers":[],"errors":[]}}`}}
+	if _, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", inputs); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(gql.requests[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var variables struct {
+		Markers []map[string]interface{} `json:"markers"`
+	}
+	if err := json.Unmarshal(encoded, &variables); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []map[string]interface{}{{"markerType": "component_identity", "cpe": escaped}, {"markerType": "component_identity", "cpe": ""}, {"markerType": "component_identity"}} {
+		if !reflect.DeepEqual(variables.Markers[i], want) {
+			t.Fatalf("marker %d = %#v, want %#v", i, variables.Markers[i], want)
+		}
+	}
+}
+
+func TestSecurityIncidentMarkers_MapsNullableCpeAndEvaluability(t *testing.T) {
+	for _, cpe := range []interface{}{nil, `cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:*:*`} {
+		for _, evaluable := range []bool{true, false} {
+			var reason interface{}
+			if !evaluable {
+				reason = "no_reviewed_rule"
+			}
+			payload, err := json.Marshal(map[string]interface{}{"markers": []interface{}{map[string]interface{}{"cpe": cpe, "evaluable": evaluable, "notEvaluableReason": reason}}, "errors": []string{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, operation := range []string{"securityIncident", "addSecurityIncidentMarkers", "withdrawSecurityIncidentMarkers"} {
+				gql := &fakeGraphQLExecutor{pages: []string{`{"` + operation + `":` + string(payload) + `}`}}
+				client := &Client{gql: gql}
+				var markers []SecurityIncidentMarker
+				switch operation {
+				case "securityIncident":
+					result, err := client.GetSecurityIncident(context.Background(), "incident")
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "addSecurityIncidentMarkers":
+					result, err := client.AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "withdrawSecurityIncidentMarkers":
+					result, err := client.WithdrawSecurityIncidentMarkers(context.Background(), "incident", []string{"marker"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				}
+				if len(markers) != 1 {
+					t.Fatalf("%s markers = %#v", operation, markers)
+				}
+				marker := markers[0]
+				var gotCpe, gotReason interface{}
+				if marker.Cpe != nil {
+					gotCpe = *marker.Cpe
+				}
+				if marker.NotEvaluableReason != nil {
+					gotReason = *marker.NotEvaluableReason
+				}
+				if gotCpe != cpe || marker.Evaluable != evaluable || gotReason != reason {
+					t.Fatalf("%s marker = %#v", operation, marker)
+				}
+				for _, field := range []string{"\n\t\tcpe\n", "evaluable", "notEvaluableReason"} {
+					if !strings.Contains(strings.ReplaceAll(gql.queries[0], "\t\t\t\t\t", "\t\t"), field) {
+						t.Errorf("%s query omits %q", operation, field)
+					}
+				}
+			}
+		}
+	}
+}
 
 func TestAddSecurityIncidentMarkers_MapsInputsErrorsAndSavedPurl(t *testing.T) {
 	tests := []struct {
@@ -364,5 +450,29 @@ func TestSuppressSecurityIncidentFinding_MapsInputsAndFinding(t *testing.T) {
 	}
 	if result.Finding == nil || result.Finding.Status != "suppressed" {
 		t.Fatalf("unexpected finding: %#v", result.Finding)
+	}
+}
+
+func TestAddSecurityIncidentMarkers_PreservesCpeValidationErrors(t *testing.T) {
+	messages := []string{
+		"Cpe unparseable_cpe. Enter a CPE 2.3 formatted string with 13 colon-separated components; escape literal colons as \\:.",
+		"Cpe unsupported_cpe_format. CPE 2.2 URIs are not supported; use the CPE 2.3 formatted string.",
+		"Cpe cpe_pattern_not_exact. Remove wildcard characters; exact indicators allow only a whole-field * (ANY) or - (NA).",
+		"Cpe cpe_part_invalid. Use part a, o, or h.",
+		"Cpe cpe_identity_missing. Enter a concrete vendor and product.",
+		"Cpe cpe_version_not_exact. Enter a concrete version; use range rules for version ranges.",
+		"Cpe cpe_with_purl. Author the CPE and the package URL as separate markers.",
+		"Cpe cpe_with_name_version. Remove the component name and version; a CPE marker matches by CPE only.",
+		"Cpe cpe_marker_type_invalid. Use marker type component_identity for CPE markers.",
+		"Cpe invalid_cpe_escape. Escape only punctuation with \\; letters and digits cannot be escaped.",
+	}
+	payload, err := json.Marshal(map[string]interface{}{"addSecurityIncidentMarkers": map[string]interface{}{"errors": messages}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gql := &fakeGraphQLExecutor{pages: []string{string(payload)}}
+	result, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+	if err != nil || !reflect.DeepEqual(result.Errors, messages) {
+		t.Fatalf("result=%#v err=%v", result, err)
 	}
 }

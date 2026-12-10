@@ -37,7 +37,7 @@ func TestSecurityIncidentAdvisoryWrites_MapsRelayInputsAndPayloads(t *testing.T)
 	} {
 		t.Run(operation.field, func(t *testing.T) {
 			for _, failed := range []bool{false, true} {
-				payload := `{"advisory":{"id":"advisory","sourceUrl":null},"revision":{"id":"revision","conditions":{"source_package":{"name":"xz"}},"fixEvidence":[{"artifact_purl":"pkg:deb/xz@1"}],"published":true},"coverageSummary":[{"ruleKey":"binary","validatedIndicatorCount":1}],"errors":[]}`
+				payload := `{"advisory":{"id":"advisory","sourceUrl":null},"revision":{"id":"revision","conditions":{"source_package":{"name":"xz"}},"fixEvidence":[{"artifact_purl":"pkg:deb/xz@1"}],"published":true,"supportedMatchMethods":["cpe"]},"coverageSummary":[{"ruleKey":"binary","supportedMatchMethods":["cpe","purl"],"validatedIndicatorCount":1}],"errors":[]}`
 				if failed {
 					payload = `{"advisory":null,"revision":null,"coverageSummary":null,"errors":["reviewer_missing","stale_markers:a,b","newer_revision_exists","Fix evidence digest missing or invalid"]}`
 				}
@@ -89,6 +89,33 @@ func TestSecurityIncidentAdvisoryWrites_PropagatesGraphQLErrors(t *testing.T) {
 	}
 }
 
+func TestSecurityIncidentRuleRevision_PreservesCpeMethodsAndMismatch(t *testing.T) {
+	for _, methods := range [][]string{{"cpe"}, {"cpe", "purl"}} {
+		payload, err := json.Marshal(map[string]interface{}{"saveSecurityIncidentRuleRevision": map[string]interface{}{"revision": map[string]interface{}{"supportedMatchMethods": methods}, "errors": []string{}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gql := &fakeGraphQLExecutor{pages: []string{string(payload), `{"publishSecurityIncidentRuleRevision":{"errors":["match_methods_mismatch"]}}`}}
+		client := &Client{gql: gql}
+		input := map[string]interface{}{"advisoryId": "advisory", "ruleKey": "binary", "supportedMatchMethods": methods}
+		result, err := client.SaveSecurityIncidentRuleRevision(context.Background(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := make([]interface{}, len(methods))
+		for i, method := range methods {
+			want[i] = method
+		}
+		if !reflect.DeepEqual(gql.requests[0]["input"], input) || !reflect.DeepEqual(result.Revision["supportedMatchMethods"], want) {
+			t.Fatalf("request=%#v revision=%#v", gql.requests, result.Revision)
+		}
+		published, err := client.PublishSecurityIncidentRuleRevision(context.Background(), map[string]interface{}{"revisionId": "revision"})
+		if err != nil || !reflect.DeepEqual(published.Errors, []string{"match_methods_mismatch"}) {
+			t.Fatalf("result=%#v err=%v", published, err)
+		}
+	}
+}
+
 func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 	artifact := "  SHA256:AbC\n"
 	input := []SecurityIncidentMarkerInput{{MarkerType: "component_identity", ArtifactIdentifier: &artifact, RuleRefs: []SecurityIncidentRuleRefInput{{AdvisoryStableIdentifier: "operator/id;100%", RuleKey: "binary"}}}}
@@ -111,7 +138,7 @@ func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 		if variables["securityIncidentId"] != "incident" || !reflect.DeepEqual(marker, want) {
 			t.Fatalf("variables = %#v", variables)
 		}
-		for _, field := range []string{"artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
+		for _, field := range []string{"cpe", "artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
 			if !strings.Contains(gql.queries[0], field) {
 				t.Errorf("query omits %s", field)
 			}
@@ -128,9 +155,9 @@ func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 
 func TestGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 	for _, operator := range []bool{true, false} {
-		payload := `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary"}],"advisories":[],"creationGate":null,"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":null,"advisoryIdentifiers":[],"evaluable":true,"notEvaluableReason":null}]}`
+		payload := `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl"]}],"advisories":[],"creationGate":null,"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":null,"advisoryIdentifiers":[],"evaluable":true,"notEvaluableReason":null}]}`
 		if operator {
-			payload = `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary"}],"creationGate":{"allowed":true},"advisories":[{"rules":[{"key":"binary","creationGate":{"allowed":true},"latestRevision":{"published":true},"publishedRevision":{"id":"reviewed"},"revisions":[{"id":"reviewed"}]}]}],"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":[{"advisory_stable_identifier":"CVE-1","rule_key":"binary"}],"advisoryIdentifiers":["CVE-1"],"evaluable":true,"notEvaluableReason":null}]}`
+			payload = `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl"]}],"creationGate":{"allowed":true},"advisories":[{"rules":[{"key":"binary","creationGate":{"allowed":true},"latestRevision":{"published":true,"supportedMatchMethods":["cpe"]},"publishedRevision":{"id":"reviewed","supportedMatchMethods":["cpe"]},"revisions":[{"id":"reviewed","supportedMatchMethods":["cpe"]}]}]}],"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":[{"advisory_stable_identifier":"CVE-1","rule_key":"binary"}],"advisoryIdentifiers":["CVE-1"],"evaluable":true,"notEvaluableReason":null}]}`
 		}
 		gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":` + payload + `}`}}
 		client := &Client{gql: gql}
@@ -184,7 +211,7 @@ func TestSecurityIncidentQueries_ScopesReviewFieldsToDetail(t *testing.T) {
 				t.Errorf("%s unexpectedly selects %s", name, field)
 			}
 		}
-		for _, field := range []string{"artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
+		for _, field := range []string{"cpe", "artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
 			if !strings.Contains(query, field) {
 				t.Errorf("%s omits shared marker field %s", name, field)
 			}

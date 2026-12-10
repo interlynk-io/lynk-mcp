@@ -16,12 +16,125 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/interlynk-io/lynk-mcp/internal/api"
 	mcpg "github.com/mark3labs/mcp-go/mcp"
 )
+
+func TestHandleAddSecurityIncidentMarkers_PreservesCpe(t *testing.T) {
+	for _, supplied := range []bool{true, false} {
+		for _, value := range []string{"", ` cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:literal\*\?:* `} {
+			marker := map[string]interface{}{"marker_type": "component_identity"}
+			want := api.SecurityIncidentMarkerInput{MarkerType: "component_identity"}
+			if supplied {
+				marker["cpe"] = value
+				want.Cpe = &value
+			}
+			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{{Cpe: want.Cpe, Evaluable: true}}}}
+			args := map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+			if err != nil || result.IsError || !reflect.DeepEqual(client.addIncidentMarkersInput, []api.SecurityIncidentMarkerInput{want}) {
+				t.Fatalf("input=%#v result=%#v err=%v", client.addIncidentMarkersInput, result, err)
+			}
+			output := toolResultMap(t, result)["markers"].([]interface{})[0].(map[string]interface{})
+			var wantCpe interface{}
+			if supplied {
+				wantCpe = value
+			}
+			if cpe, exists := output["cpe"]; !exists || cpe != wantCpe || output["evaluable"] != true || output["notEvaluableReason"] != nil {
+				t.Fatalf("output=%#v", output)
+			}
+			for _, confirm := range []interface{}{nil, false, "true"} {
+				args["confirm"] = confirm
+				guarded, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+				if err != nil || !guarded.IsError || client.addIncidentMarkersCalls != 1 {
+					t.Fatalf("confirm=%v allowed write", confirm)
+				}
+			}
+		}
+	}
+}
+
+func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
+	server := NewServer(nil, nil)
+	tool := server.mcp.GetTool("add_security_incident_markers").Tool
+	properties := tool.InputSchema.Properties["markers"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+	cpe := properties["cpe"].(map[string]interface{})
+	if cpe["type"] != "string" {
+		t.Fatalf("cpe schema=%#v", cpe)
+	}
+	for _, text := range []string{"cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*", "a, o or h", "vendor, product and version", "cannot share a marker with PURL or a complete component name and version", "* means ANY", "- means NA", "case-insensitive", `\:`, `\*`, `\?`, "CPE 2.2", "When a component lists several CPEs, only its first CPE is matched by vendor and product. Its other CPEs are matched only when spelled exactly as the indicator."} {
+		if !strings.Contains(cpe["description"].(string), text) {
+			t.Errorf("missing help %q", text)
+		}
+	}
+	for _, text := range []string{"operator manage permission", "confirm=true", "operator preview", "ordinary live and dry-run scans do not evaluate CPEs"} {
+		if !strings.Contains(tool.Description, text) {
+			t.Errorf("missing tool help %q", text)
+		}
+	}
+	encoded, err := json.Marshal(server.mcp.GetTool("save_security_incident_rule_revision").Tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var definition map[string]interface{}
+	if err := json.Unmarshal(encoded, &definition); err != nil {
+		t.Fatal(err)
+	}
+	rule := definition["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["supported_match_methods"].(map[string]interface{})["description"].(string)
+	for _, text := range []string{"cpe, purl or both", "validated markers", "match_methods_mismatch", "empty array with marker_ids: []"} {
+		if !strings.Contains(rule, text) {
+			t.Errorf("missing rule help %q", text)
+		}
+	}
+}
+
+func TestSecurityIncidentHandlers_ReturnNullableCpeAndEvaluability(t *testing.T) {
+	cpe := `cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:*:*`
+	reason := "no_reviewed_rule"
+	for _, value := range []*string{nil, &cpe} {
+		for _, evaluable := range []bool{true, false} {
+			marker := api.SecurityIncidentMarker{Cpe: value, Evaluable: evaluable}
+			if !evaluable {
+				marker.NotEvaluableReason = &reason
+			}
+			for _, operation := range []string{"incident", "add", "withdraw"} {
+				var result *mcpg.CallToolResult
+				var err error
+				switch operation {
+				case "incident":
+					client := &advisoryClient{incident: &api.SecurityIncident{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleGetSecurityIncident(context.Background(), advisoryRequest(map[string]interface{}{"id": "incident"}))
+				case "add":
+					client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), addIncidentMarkersRequest("pkg:npm/foo@1"))
+				case "withdraw":
+					client := &fakeLynkClient{withdrawMarkersResult: &api.SecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleWithdrawSecurityIncidentMarkers(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "marker_ids": []interface{}{"marker"}}))
+				}
+				if err != nil || result.IsError {
+					t.Fatalf("%s result=%#v err=%v", operation, result, err)
+				}
+				output := toolResultMap(t, result)["markers"].([]interface{})[0].(map[string]interface{})
+				var wantCpe, wantReason interface{}
+				if value != nil {
+					wantCpe = *value
+				}
+				if !evaluable {
+					wantReason = reason
+				}
+				got, exists := output["cpe"]
+				if !exists || got != wantCpe || output["evaluable"] != evaluable || output["notEvaluableReason"] != wantReason {
+					t.Fatalf("%s output=%#v", operation, output)
+				}
+			}
+		}
+	}
+}
 
 func addIncidentMarkersRequest(purls ...string) mcpg.CallToolRequest {
 	markers := make([]interface{}, len(purls))
@@ -144,5 +257,33 @@ func TestHandleAddSecurityIncidentMarkers_ReturnSavedPurl(t *testing.T) {
 	marker := markers[0].(map[string]interface{})
 	if marker["id"] != "marker-1" || marker["purl"] != savedPurl {
 		t.Fatalf("returned marker = %#v, want marker-1 with saved purl %q", marker, savedPurl)
+	}
+}
+
+func TestHandleAddSecurityIncidentMarkers_PreservesCpeValidationErrors(t *testing.T) {
+	messages := []string{
+		"Cpe unparseable_cpe. Enter a CPE 2.3 formatted string with 13 colon-separated components; escape literal colons as \\:.",
+		"Cpe unsupported_cpe_format. CPE 2.2 URIs are not supported; use the CPE 2.3 formatted string.",
+		"Cpe cpe_pattern_not_exact. Remove wildcard characters; exact indicators allow only a whole-field * (ANY) or - (NA).",
+		"Cpe cpe_part_invalid. Use part a, o, or h.",
+		"Cpe cpe_identity_missing. Enter a concrete vendor and product.",
+		"Cpe cpe_version_not_exact. Enter a concrete version; use range rules for version ranges.",
+		"Cpe cpe_with_purl. Author the CPE and the package URL as separate markers.",
+		"Cpe cpe_with_name_version. Remove the component name and version; a CPE marker matches by CPE only.",
+		"Cpe cpe_marker_type_invalid. Use marker type component_identity for CPE markers.",
+		"Cpe invalid_cpe_escape. Escape only punctuation with \\; letters and digits cannot be escaped.",
+	}
+	for _, message := range messages {
+		client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Errors: []string{message, "second complete error"}}}
+		request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "cpe": "", "purl": "pkg:npm/foo@1", "component_name": "foo", "component_version": "1"}}})
+		result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
+		want := "Failed to add security incident markers: " + message + "; second complete error"
+		if err != nil || !result.IsError || result.Content[0].(mcpg.TextContent).Text != want {
+			t.Fatalf("result=%#v err=%v", result, err)
+		}
+		input := client.addIncidentMarkersInput[0]
+		if input.Cpe == nil || *input.Cpe != "" || input.Purl != "pkg:npm/foo@1" || input.ComponentName != "foo" || input.ComponentVersion != "1" {
+			t.Fatalf("conflicting input altered: %#v", input)
+		}
 	}
 }
