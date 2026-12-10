@@ -54,6 +54,7 @@ type SecurityIncidentMarker struct {
 	ID                  string
 	MarkerType          string
 	Purl                string
+	Cpe                 *string
 	ComponentName       string
 	ComponentVersion    string
 	GithubURL           string
@@ -110,6 +111,7 @@ type SecurityIncidentMarkerInput struct {
 	ArtifactIdentifier *string                        `json:"artifactIdentifier,omitempty"`
 	RuleRefs           []SecurityIncidentRuleRefInput `json:"ruleRefs,omitempty"`
 	MarkerType         string                         `json:"markerType"`
+	Cpe                *string                        `json:"cpe,omitempty"`
 	Purl               string                         `json:"purl,omitempty"`
 	ComponentName      string                         `json:"componentName,omitempty"`
 	ComponentVersion   string                         `json:"componentVersion,omitempty"`
@@ -338,6 +340,7 @@ type securityIncidentMarkerGraphQL struct {
 	NotEvaluableReason  *string     `json:"notEvaluableReason"`
 	ID                  string      `json:"id"`
 	MarkerType          string      `json:"markerType"`
+	Cpe                 *string     `json:"cpe"`
 	Purl                string      `json:"purl"`
 	ComponentName       string      `json:"componentName"`
 	ComponentVersion    string      `json:"componentVersion"`
@@ -810,6 +813,7 @@ func mapSecurityIncidentMarkers(input []securityIncidentMarkerGraphQL) []Securit
 			ID:                  marker.ID,
 			MarkerType:          marker.MarkerType,
 			Purl:                marker.Purl,
+			Cpe:                 marker.Cpe,
 			ComponentName:       marker.ComponentName,
 			ComponentVersion:    marker.ComponentVersion,
 			GithubURL:           marker.GithubURL,

@@ -468,14 +468,15 @@ func (s *Server) registerTools() {
 	), s.handleUpdateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("add_security_incident_markers",
-		mcp.WithDescription("Add incident markers (confirm=true); active/resolved incidents queue impact scanning. When supplying purl, follow the purl field description and use the returned purl as the saved value."),
+		mcp.WithDescription("Add incident markers with operator manage permission and confirm=true; active/resolved incidents queue impact scanning. CPE evaluation remains in the API operator preview; ordinary live and dry-run scans do not evaluate CPEs. When supplying purl, follow the purl field description and use the returned purl as the saved value."),
 		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true to add markers")),
 		mcp.WithString("security_incident_id", mcp.Required(), mcp.Description("The UUID of the security incident")),
-		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and purl/component_name/component_version/github_url, optional rule_refs to existing incident rules and exact artifact_identifier. An unknown reference returns unknown_rule_ref and rolls back the batch"), mcp.Items(map[string]interface{}{
+		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and cpe/purl/component_name/component_version/github_url, optional rule_refs to existing incident rules and exact artifact_identifier. An unknown reference returns unknown_rule_ref and rolls back the batch"), mcp.Items(map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"marker_type":         map[string]interface{}{"type": "string"},
 				"purl":                map[string]interface{}{"type": "string", "description": "Valid package URL without a subpath. Qualifiers must survive normalization: use %2B for a literal + in a qualifier value and omit empty or duplicate qualifiers. Omit namespaces for bitnami, cargo, chrome-extension, nuget, oci, otp, pub and pypi. Use the returned purl as the saved value."},
+				"cpe":                 map[string]interface{}{"type": "string", "description": `CPE 2.3 formatted string, for example cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*. Use marker_type component_identity and a concrete part (a, o or h), vendor, product and version. CPE cannot share a marker with PURL or a complete component name and version. Whole-field * means ANY; - means NA; neither is allowed as the version. Comparison is case-insensitive. Escape literal colons as \: and literal wildcards as \* and \?. CPE 2.2 URIs are unsupported. Preserve text and backslashes; omit when unused. Validation stays in the API. When a component lists several CPEs, only its first CPE is matched by vendor and product. Its other CPEs are matched only when spelled exactly as the indicator.`},
 				"component_name":      map[string]interface{}{"type": "string"},
 				"component_version":   map[string]interface{}{"type": "string"},
 				"github_url":          map[string]interface{}{"type": "string"},

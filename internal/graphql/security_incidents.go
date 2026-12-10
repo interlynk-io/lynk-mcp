@@ -120,6 +120,7 @@ const securityIncidentFields = `
 		id
 		markerType
 		purl
+		cpe
 		componentName
 		componentVersion
 		githubUrl
@@ -277,6 +278,7 @@ const (
 					id
 					markerType
 					purl
+					cpe
 					componentName
 					componentVersion
 					githubUrl
@@ -302,6 +304,7 @@ const (
 					id
 					markerType
 					purl
+					cpe
 					componentName
 					componentVersion
 					githubUrl

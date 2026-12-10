@@ -3084,6 +3084,7 @@ func getSecurityIncidentMarkerInputsParam(args map[string]interface{}, key strin
 
 		input := api.SecurityIncidentMarkerInput{MarkerType: markerType}
 		input.Purl, _ = obj["purl"].(string)
+		input.Cpe = getStringPtrParam(obj, "cpe")
 		input.ComponentName, _ = obj["component_name"].(string)
 		if input.ComponentName == "" {
 			input.ComponentName, _ = obj["componentName"].(string)
@@ -3181,6 +3182,7 @@ func formatSecurityIncidentMarker(marker *api.SecurityIncidentMarker) map[string
 		"id":                  marker.ID,
 		"markerType":          marker.MarkerType,
 		"purl":                marker.Purl,
+		"cpe":                 marker.Cpe,
 		"componentName":       marker.ComponentName,
 		"componentVersion":    marker.ComponentVersion,
 		"githubUrl":           marker.GithubURL,

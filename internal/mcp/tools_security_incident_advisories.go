@@ -71,7 +71,7 @@ func advisoryToolSchema(fields map[string]string, required []string) json.RawMes
 		"exposure":                "vulnerable_code or indirect_dependency",
 		"confidence":              "confirmed, likely or investigating",
 		"recommendation_kind":     "remediation or investigation when supplying a recommendation",
-		"supported_match_methods": "Only purl is supported; use an empty array with marker_ids: [] to withdraw",
+		"supported_match_methods": "Use cpe, purl or both. Publication requires these methods to equal those of the validated markers or returns match_methods_mismatch; use an empty array with marker_ids: [] to withdraw",
 		"rule_key":                "1-64 ASCII letters, digits, dots, underscores or hyphens",
 	} {
 		if property, exists := properties[name].(map[string]interface{}); exists {
