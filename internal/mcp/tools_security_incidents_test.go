@@ -59,6 +59,56 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpe(t *testing.T) {
 	}
 }
 
+func TestHandleAddSecurityIncidentMarkers_QualifiesCpeScanBehavior(t *testing.T) {
+	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
+	request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "cpe": "cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*"}}})
+	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
+	if err != nil || result.IsError {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+	want := "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs."
+	if got := toolResultMap(t, result)["scanBehavior"]; got != want {
+		t.Fatalf("scanBehavior=%q, want %q", got, want)
+	}
+}
+
+func TestHandleAddSecurityIncidentMarkers_ChecksCpeType(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		value interface{}
+	}{
+		{"number", float64(1)},
+		{"boolean", true},
+		{"array", []interface{}{"cpe"}},
+		{"object", map[string]interface{}{"cpe": "value"}},
+		{"null", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
+			request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{
+				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/first@1"},
+				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/second@1", "cpe": tt.value},
+			}})
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.value == nil {
+				if result.IsError || client.addIncidentMarkersCalls != 1 || client.addIncidentMarkersInput[1].Cpe != nil {
+					t.Fatalf("null was not omitted: result=%#v calls=%d inputs=%#v", result, client.addIncidentMarkersCalls, client.addIncidentMarkersInput)
+				}
+				return
+			}
+			if !result.IsError || client.addIncidentMarkersCalls != 0 {
+				t.Fatalf("invalid cpe allowed write: result=%#v calls=%d", result, client.addIncidentMarkersCalls)
+			}
+			if got := result.Content[0].(mcpg.TextContent).Text; got != "markers[1].cpe must be a string" {
+				t.Fatalf("error=%q", got)
+			}
+		})
+	}
+}
+
 func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
 	server := NewServer(nil, nil)
 	tool := server.mcp.GetTool("add_security_incident_markers").Tool

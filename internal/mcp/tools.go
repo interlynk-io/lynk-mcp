@@ -1554,7 +1554,7 @@ func (s *Server) handleAddSecurityIncidentMarkers(ctx context.Context, request m
 	return formatResult(map[string]interface{}{
 		"markers":      formatted,
 		"totalCount":   len(formatted),
-		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers.",
+		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs.",
 	})
 }
 
@@ -3084,7 +3084,13 @@ func getSecurityIncidentMarkerInputsParam(args map[string]interface{}, key strin
 
 		input := api.SecurityIncidentMarkerInput{MarkerType: markerType}
 		input.Purl, _ = obj["purl"].(string)
-		input.Cpe = getStringPtrParam(obj, "cpe")
+		if value, exists := obj["cpe"]; exists && value != nil {
+			cpe, ok := value.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s[%d].cpe must be a string", key, i)
+			}
+			input.Cpe = &cpe
+		}
 		input.ComponentName, _ = obj["component_name"].(string)
 		if input.ComponentName == "" {
 			input.ComponentName, _ = obj["componentName"].(string)
