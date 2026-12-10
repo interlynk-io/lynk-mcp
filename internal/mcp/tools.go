@@ -3096,6 +3096,29 @@ func getSecurityIncidentMarkerInputsParam(args map[string]interface{}, key strin
 		if input.GithubURL == "" {
 			input.GithubURL, _ = obj["githubUrl"].(string)
 		}
+		if value, exists := obj["artifact_identifier"]; exists && value != nil {
+			artifact, ok := value.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s[%d].artifact_identifier must be a string", key, i)
+			}
+			input.ArtifactIdentifier = &artifact
+		}
+		if value, exists := obj["rule_refs"]; exists && value != nil {
+			refs, ok := value.([]interface{})
+			if !ok {
+				return nil, fmt.Errorf("%s[%d].rule_refs must be an array", key, i)
+			}
+			input.RuleRefs = make([]api.SecurityIncidentRuleRefInput, 0, len(refs))
+			for j, value := range refs {
+				ref, ok := value.(map[string]interface{})
+				if !ok {
+					return nil, fmt.Errorf("%s[%d].rule_refs[%d] must be an object", key, i, j)
+				}
+				advisory, _ := ref["advisory_stable_identifier"].(string)
+				rule, _ := ref["rule_key"].(string)
+				input.RuleRefs = append(input.RuleRefs, api.SecurityIncidentRuleRefInput{AdvisoryStableIdentifier: advisory, RuleKey: rule})
+			}
+		}
 		result = append(result, input)
 	}
 	return result, nil
@@ -3124,6 +3147,9 @@ func formatSecurityIncident(incident *api.SecurityIncident) map[string]interface
 		"updatedAt":          incident.UpdatedAt,
 		"markers":            markers,
 		"activeMarkerCount":  activeSecurityIncidentMarkerCount(incident.Markers),
+		"coverageSummary":    incident.CoverageSummary,
+		"advisories":         incident.Advisories,
+		"creationGate":       incident.CreationGate,
 	}
 
 	if incident.OrgImpactState != nil {
@@ -3152,15 +3178,20 @@ func formatSecurityIncidentUpdate(update *api.SecurityIncidentUpdate) map[string
 
 func formatSecurityIncidentMarker(marker *api.SecurityIncidentMarker) map[string]interface{} {
 	return map[string]interface{}{
-		"id":               marker.ID,
-		"markerType":       marker.MarkerType,
-		"purl":             marker.Purl,
-		"componentName":    marker.ComponentName,
-		"componentVersion": marker.ComponentVersion,
-		"githubUrl":        marker.GithubURL,
-		"active":           marker.Active,
-		"addedAt":          marker.AddedAt,
-		"withdrawnAt":      marker.WithdrawnAt,
+		"id":                  marker.ID,
+		"markerType":          marker.MarkerType,
+		"purl":                marker.Purl,
+		"componentName":       marker.ComponentName,
+		"componentVersion":    marker.ComponentVersion,
+		"githubUrl":           marker.GithubURL,
+		"active":              marker.Active,
+		"addedAt":             marker.AddedAt,
+		"withdrawnAt":         marker.WithdrawnAt,
+		"artifactIdentifier":  marker.ArtifactIdentifier,
+		"ruleRefs":            marker.RuleRefs,
+		"advisoryIdentifiers": marker.AdvisoryIdentifiers,
+		"evaluable":           marker.Evaluable,
+		"notEvaluableReason":  marker.NotEvaluableReason,
 	}
 }
 

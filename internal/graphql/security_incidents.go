@@ -14,6 +14,93 @@
 
 package graphql
 
+const securityIncidentRevisionFields = `
+	id
+	ruleKey
+	revisionNumber
+	published
+	evidence
+	confirmationReference
+	exposure
+	confidence
+	conditions
+	fixEvidence
+	recommendationKind
+	recommendation
+	supportedMatchMethods
+	coverageLimits
+	markerIds
+	createdAt
+	createdById
+	reviewedAt
+	reviewedById
+	reviewedBy { id }
+	advisorySnapshot
+`
+
+const securityIncidentCoverageFields = `
+	stableIdentifier
+	identifiers
+	title
+	sourceUrl
+	ruleKey
+	ruleRevisionId
+	conditions
+	exposure
+	confidence
+	supportedMatchMethods
+	coverageLimits
+	recommendationKind
+	recommendation
+	validatedIndicatorCount
+`
+
+const securityIncidentAdvisoryFields = `
+	id
+	stableIdentifier
+	identifiers
+	title
+	sourceUrl
+	rules {
+		key
+		creationGate
+		latestRevision { ` + securityIncidentRevisionFields + ` }
+		publishedRevision { ` + securityIncidentRevisionFields + ` }
+		revisions { ` + securityIncidentRevisionFields + ` }
+	}
+`
+
+// SecurityIncidentSaveAdvisoryMutation creates or edits an advisory.
+const SecurityIncidentSaveAdvisoryMutation = `
+	mutation SaveSecurityIncidentAdvisory($input: SaveAdvisoryInput!) {
+		saveSecurityIncidentAdvisory(input: $input) {
+			advisory { id stableIdentifier identifiers title sourceUrl }
+			errors
+		}
+	}
+`
+
+// SecurityIncidentSaveRuleRevisionMutation appends a draft when rule content changes.
+const SecurityIncidentSaveRuleRevisionMutation = `
+	mutation SaveSecurityIncidentRuleRevision($input: SaveRuleRevisionInput!) {
+		saveSecurityIncidentRuleRevision(input: $input) {
+			revision { ` + securityIncidentRevisionFields + ` }
+			errors
+		}
+	}
+`
+
+// SecurityIncidentPublishRuleRevisionMutation reviews a revision and returns coverage.
+const SecurityIncidentPublishRuleRevisionMutation = `
+	mutation PublishSecurityIncidentRuleRevision($input: PublishRuleRevisionInput!) {
+		publishSecurityIncidentRuleRevision(input: $input) {
+			revision { ` + securityIncidentRevisionFields + ` }
+			coverageSummary { ` + securityIncidentCoverageFields + ` }
+			errors
+		}
+	}
+`
+
 const securityIncidentFields = `
 	id
 	title
@@ -39,6 +126,11 @@ const securityIncidentFields = `
 		active
 		addedAt
 		withdrawnAt
+		artifactIdentifier
+		ruleRefs
+		advisoryIdentifiers
+		evaluable
+		notEvaluableReason
 	}
 	orgImpactState {
 		status
@@ -115,6 +207,9 @@ const (
 		query SecurityIncident($id: Uuid!) {
 			securityIncident(id: $id) {
 				` + securityIncidentFields + `
+				creationGate
+				coverageSummary { ` + securityIncidentCoverageFields + ` }
+				advisories { ` + securityIncidentAdvisoryFields + ` }
 			}
 		}
 	`
@@ -188,6 +283,11 @@ const (
 					active
 					addedAt
 					withdrawnAt
+					artifactIdentifier
+					ruleRefs
+					advisoryIdentifiers
+					evaluable
+					notEvaluableReason
 				}
 				errors
 			}
@@ -208,6 +308,11 @@ const (
 					active
 					addedAt
 					withdrawnAt
+					artifactIdentifier
+					ruleRefs
+					advisoryIdentifiers
+					evaluable
+					notEvaluableReason
 				}
 				errors
 			}

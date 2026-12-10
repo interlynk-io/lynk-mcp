@@ -49,6 +49,17 @@ type fakeLynkClient struct {
 	ticketingStatusInput         api.TicketingStatusInput
 	createSupportLevelInput      api.CreateComponentSupportLevelInput
 	updateSupportLevelInput      api.UpdateComponentSupportLevelInput
+	addIncidentMarkersID         string
+	addIncidentMarkersInput      []api.SecurityIncidentMarkerInput
+	addIncidentMarkersResult     *api.AddSecurityIncidentMarkersResult
+	addIncidentMarkersCalls      int
+}
+
+func (f *fakeLynkClient) AddSecurityIncidentMarkers(ctx context.Context, incidentID string, markers []api.SecurityIncidentMarkerInput) (*api.AddSecurityIncidentMarkersResult, error) {
+	f.addIncidentMarkersID = incidentID
+	f.addIncidentMarkersInput = markers
+	f.addIncidentMarkersCalls++
+	return f.addIncidentMarkersResult, nil
 }
 
 func (f *fakeLynkClient) CreateComponentSupportLevel(ctx context.Context, input api.CreateComponentSupportLevelInput) (*api.ComponentSupportLevelResult, error) {

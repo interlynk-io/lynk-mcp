@@ -54,6 +54,9 @@ type lynkClient interface {
 	CreateSecurityIncident(ctx context.Context, input api.CreateSecurityIncidentInput) (*api.CreateSecurityIncidentResult, error)
 	UpdateSecurityIncident(ctx context.Context, input api.UpdateSecurityIncidentInput) (*api.SecurityIncidentMutationResult, error)
 	GetSecurityIncidentFindings(ctx context.Context, input api.SecurityIncidentFindingsInput) (*api.SecurityIncidentFindingsResult, error)
+	SaveSecurityIncidentAdvisory(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
+	SaveSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
+	PublishSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
 	AddSecurityIncidentMarkers(ctx context.Context, incidentID string, markers []api.SecurityIncidentMarkerInput) (*api.AddSecurityIncidentMarkersResult, error)
 	WithdrawSecurityIncidentMarkers(ctx context.Context, incidentID string, markerIDs []string) (*api.SecurityIncidentMarkersResult, error)
 	PublishSecurityIncident(ctx context.Context, id string) (*api.SecurityIncidentMutationResult, error)
@@ -428,6 +431,8 @@ func (s *Server) registerTools() {
 		mcp.WithString("after", mcp.Description("Cursor for the next page")),
 	), s.handleSearchVulnerabilities)
 
+	s.registerSecurityIncidentAdvisoryTools()
+
 	// Security incident tools
 	s.mcp.AddTool(mcp.NewTool("list_security_incidents",
 		mcp.WithDescription("List supply-chain security incidents visible to the current organization"),
@@ -435,7 +440,7 @@ func (s *Server) registerTools() {
 	), s.handleListSecurityIncidents)
 
 	s.mcp.AddTool(mcp.NewTool("get_security_incident",
-		mcp.WithDescription("Get a supply-chain security incident by ID, including markers and current organization impact state"),
+		mcp.WithDescription("Get a supply-chain security incident by ID, including coverageSummary, markers and current organization impact state. Operators also receive advisories, rule revision history and creationGate; customer reads retain the API empty/null values. latestRevision may already be published. Marker links reflect latest membership; evaluability uses published rule context"),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The UUID of the security incident")),
 	), s.handleGetSecurityIncident)
 
@@ -463,17 +468,21 @@ func (s *Server) registerTools() {
 	), s.handleUpdateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("add_security_incident_markers",
-		mcp.WithDescription("Add markers to a security incident. For active/resolved incidents, marker additions queue impact scanning. Requires confirm=true."),
+		mcp.WithDescription("Add incident markers (confirm=true); active/resolved incidents queue impact scanning. When supplying purl, follow the purl field description and use the returned purl as the saved value."),
 		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true to add markers")),
 		mcp.WithString("security_incident_id", mcp.Required(), mcp.Description("The UUID of the security incident")),
-		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and purl/component_name/component_version/github_url"), mcp.Items(map[string]interface{}{
+		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and purl/component_name/component_version/github_url, optional rule_refs to existing incident rules and exact artifact_identifier. An unknown reference returns unknown_rule_ref and rolls back the batch"), mcp.Items(map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
-				"marker_type":       map[string]interface{}{"type": "string"},
-				"purl":              map[string]interface{}{"type": "string"},
-				"component_name":    map[string]interface{}{"type": "string"},
-				"component_version": map[string]interface{}{"type": "string"},
-				"github_url":        map[string]interface{}{"type": "string"},
+				"marker_type":         map[string]interface{}{"type": "string"},
+				"purl":                map[string]interface{}{"type": "string", "description": "Valid package URL without a subpath. Qualifiers must survive normalization: use %2B for a literal + in a qualifier value and omit empty or duplicate qualifiers. Omit namespaces for bitnami, cargo, chrome-extension, nuget, oci, otp, pub and pypi. Use the returned purl as the saved value."},
+				"component_name":      map[string]interface{}{"type": "string"},
+				"component_version":   map[string]interface{}{"type": "string"},
+				"github_url":          map[string]interface{}{"type": "string"},
+				"artifact_identifier": map[string]interface{}{"type": "string", "description": "Exact artifact text, including significant whitespace; omit for a blank field"},
+				"rule_refs": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "object", "properties": map[string]interface{}{
+					"advisory_stable_identifier": map[string]interface{}{"type": "string"}, "rule_key": map[string]interface{}{"type": "string"},
+				}, "required": []string{"advisory_stable_identifier", "rule_key"}}},
 			},
 			"required": []string{"marker_type"},
 		})),
