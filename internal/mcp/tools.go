@@ -3083,7 +3083,11 @@ func getSecurityIncidentMarkerInputsParam(args map[string]interface{}, key strin
 		}
 
 		input := api.SecurityIncidentMarkerInput{MarkerType: markerType}
-		if value, exists := obj["version_range"]; exists && value != nil {
+		value, exists := obj["version_range"]
+		if !exists || value == nil {
+			value, exists = obj["versionRange"]
+		}
+		if exists && value != nil {
 			versionRange, ok := value.(string)
 			if !ok {
 				return nil, fmt.Errorf("%s[%d].version_range must be a string", key, i)
@@ -3192,7 +3196,7 @@ func formatSecurityIncidentUpdate(update *api.SecurityIncidentUpdate) map[string
 
 func formatSecurityIncidentMarker(marker *api.SecurityIncidentMarker) map[string]interface{} {
 	return map[string]interface{}{
-		"version_range":       marker.VersionRange,
+		"versionRange":        marker.VersionRange,
 		"id":                  marker.ID,
 		"markerType":          marker.MarkerType,
 		"purl":                marker.Purl,

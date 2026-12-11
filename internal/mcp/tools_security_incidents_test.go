@@ -63,6 +63,10 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 	server := NewServer(nil, nil)
 	tool := server.mcp.GetTool("add_security_incident_markers").Tool
 	properties := tool.InputSchema.Properties["markers"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+	markers := tool.InputSchema.Properties["markers"].(map[string]interface{})
+	if !strings.Contains(markers["description"].(string), "cpe/purl/version_range/component_name/component_version/github_url") {
+		t.Fatalf("marker item help=%v", markers["description"])
+	}
 	property := properties["version_range"].(map[string]interface{})
 	if property["type"] != "string" {
 		t.Fatalf("range schema=%#v", property)
@@ -73,7 +77,7 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 		"Whitespace, leading =, empty tokens, duplicate/equal Debian versions and unordered constraints are rejected, not repaired", "* must stand alone", "decode once", "decoded canonical text",
 		"unsupported_version_ecosystem:<type>", "CPE ranges, versioned PURLs and complete name/version pairs are rejected", "binary-package", "epoch/upstream/revision", "bookworm and debian-12 normalize together",
 		"ubuntu-22.04", "jammy", "range_release_unresolved", "conditions.distros compares exact spellings", "concrete arch", "published linked rule", "running_on_unsupported", "one installed component", "coverage limits",
-		"no distro release constraint", "no upper bound", "* and exclusion-only", "release-scoped exact-only ranges are not broad", "existing rake preview", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "broad_range_unreviewed",
+		"no distro release constraint", "no upper bound", "* and exclusion-only", "release-scoped exact-only ranges are not broad", "existing rake preview", "security_incidents:preview_purl_matching[<incident_id>]", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "broad_range_unreviewed",
 		"Missing/wildcard/unparseable installed versions and unresolved releases stay unknown", "without string-order fallback or automatic creation", "Parsing and evaluation stay in lynk-api",
 	} {
 		if !strings.Contains(property["description"].(string), text) {
@@ -98,10 +102,14 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 			t.Fatal("range attestation must remain optional")
 		}
 	}
-	for _, text := range []string{"recorded dry-run review", "range_dry_run_reviewed=true", "range_dry_run_review_missing", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "release-scoped exact-only ranges are not broad"} {
+	for _, text := range []string{"recorded dry-run review", "range_dry_run_reviewed=true", "range_dry_run_review_missing", "security_incidents:preview_purl_matching[<incident_id>]", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "release-scoped exact-only ranges are not broad"} {
 		if !strings.Contains(publish.Description, text) {
 			t.Errorf("missing publication help %q", text)
 		}
+	}
+	save := server.mcp.GetTool("save_security_incident_rule_revision").Tool
+	if !strings.Contains(save.Description, "Conditions depending on another installed component return running_on_unsupported and belong in coverage limits") {
+		t.Fatalf("save help=%s", save.Description)
 	}
 }
 
@@ -443,8 +451,11 @@ func TestHandleAddSecurityIncidentMarkers_PreservesVersionRange(t *testing.T) {
 			if savedRange != nil {
 				wantVersionRange = *savedRange
 			}
-			if versionRange, exists := output["version_range"]; !exists || versionRange != wantVersionRange || output["evaluable"] != true || output["notEvaluableReason"] != nil {
+			if versionRange, exists := output["versionRange"]; !exists || versionRange != wantVersionRange || output["evaluable"] != true || output["notEvaluableReason"] != nil {
 				t.Fatalf("output=%#v", output)
+			}
+			if _, exists := output["version_range"]; exists {
+				t.Fatalf("snake_case output key remains: %#v", output)
 			}
 			for _, confirm := range []interface{}{nil, false, "true"} {
 				args["confirm"] = confirm
@@ -454,6 +465,36 @@ func TestHandleAddSecurityIncidentMarkers_PreservesVersionRange(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestHandleAddSecurityIncidentMarkers_AcceptsVersionRangeAlias(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		fields map[string]interface{}
+		want   string
+	}{
+		{"encoded", map[string]interface{}{"versionRange": " vers:deb/>=1%3A1|<1%3A2 "}, " vers:deb/>=1%3A1|<1%3A2 "},
+		{"empty", map[string]interface{}{"versionRange": ""}, ""},
+		{"snake_precedence", map[string]interface{}{"version_range": "vers:deb/<2", "versionRange": "vers:deb/<3"}, "vers:deb/<2"},
+		{"snake_empty", map[string]interface{}{"version_range": "", "versionRange": "vers:deb/<3"}, ""},
+		{"snake_null", map[string]interface{}{"version_range": nil, "versionRange": "vers:deb/<3"}, "vers:deb/<3"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			marker := map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:deb/debian/openssl?distro=bookworm"}
+			for key, value := range tt.fields {
+				marker[key] = value
+			}
+			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}))
+			if err != nil || result.IsError || client.addIncidentMarkersCalls != 1 {
+				t.Fatalf("result=%#v err=%v calls=%d", result, err, client.addIncidentMarkersCalls)
+			}
+			input := client.addIncidentMarkersInput[0]
+			if input.VersionRange == nil || *input.VersionRange != tt.want || input.ComponentVersion != "" {
+				t.Fatalf("input=%#v want range=%q", input, tt.want)
+			}
+		})
 	}
 }
 
@@ -491,9 +532,12 @@ func TestSecurityIncidentHandlers_ReturnNullableVersionRangeAndEvaluability(t *t
 				if !evaluable {
 					wantReason = reason
 				}
-				got, exists := output["version_range"]
+				got, exists := output["versionRange"]
 				if !exists || got != wantVersionRange || output["evaluable"] != evaluable || output["notEvaluableReason"] != wantReason {
 					t.Fatalf("%s output=%#v", operation, output)
+				}
+				if _, exists := output["version_range"]; exists {
+					t.Fatalf("%s returned snake_case range: %#v", operation, output)
 				}
 			}
 		}
