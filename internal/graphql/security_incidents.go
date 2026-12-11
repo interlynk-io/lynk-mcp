@@ -132,6 +132,7 @@ const securityIncidentFields = `
 		advisoryIdentifiers
 		evaluable
 		notEvaluableReason
+		versionRange
 	}
 	orgImpactState {
 		status
@@ -290,6 +291,7 @@ const (
 					advisoryIdentifiers
 					evaluable
 					notEvaluableReason
+					versionRange
 				}
 				errors
 			}
@@ -316,6 +318,7 @@ const (
 					advisoryIdentifiers
 					evaluable
 					notEvaluableReason
+					versionRange
 				}
 				errors
 			}

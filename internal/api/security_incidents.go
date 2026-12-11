@@ -46,6 +46,7 @@ type SecurityIncident struct {
 
 // SecurityIncidentMarker represents an incident indicator or affected component identity.
 type SecurityIncidentMarker struct {
+	VersionRange        *string
 	ArtifactIdentifier  *string
 	RuleRefs            interface{}
 	AdvisoryIdentifiers []string
@@ -108,6 +109,7 @@ type SecurityIncidentRuleRefInput struct {
 
 // SecurityIncidentMarkerInput contains fields for creating a marker.
 type SecurityIncidentMarkerInput struct {
+	VersionRange       *string                        `json:"versionRange,omitempty"`
 	ArtifactIdentifier *string                        `json:"artifactIdentifier,omitempty"`
 	RuleRefs           []SecurityIncidentRuleRefInput `json:"ruleRefs,omitempty"`
 	MarkerType         string                         `json:"markerType"`
@@ -333,6 +335,7 @@ type securityIncidentGraphQL struct {
 }
 
 type securityIncidentMarkerGraphQL struct {
+	VersionRange        *string     `json:"versionRange"`
 	ArtifactIdentifier  *string     `json:"artifactIdentifier"`
 	RuleRefs            interface{} `json:"ruleRefs"`
 	AdvisoryIdentifiers []string    `json:"advisoryIdentifiers"`
@@ -805,6 +808,7 @@ func mapSecurityIncidentMarkers(input []securityIncidentMarkerGraphQL) []Securit
 	markers := make([]SecurityIncidentMarker, len(input))
 	for i, marker := range input {
 		markers[i] = SecurityIncidentMarker{
+			VersionRange:        marker.VersionRange,
 			ArtifactIdentifier:  marker.ArtifactIdentifier,
 			RuleRefs:            marker.RuleRefs,
 			AdvisoryIdentifiers: marker.AdvisoryIdentifiers,

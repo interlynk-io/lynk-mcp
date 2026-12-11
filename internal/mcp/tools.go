@@ -1554,7 +1554,7 @@ func (s *Server) handleAddSecurityIncidentMarkers(ctx context.Context, request m
 	return formatResult(map[string]interface{}{
 		"markers":      formatted,
 		"totalCount":   len(formatted),
-		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs.",
+		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs. Range evaluation is also preview-only: ordinary live and dry-run scans do not evaluate ranges, and queuing a scan after adding markers does not change that.",
 	})
 }
 
@@ -3083,6 +3083,13 @@ func getSecurityIncidentMarkerInputsParam(args map[string]interface{}, key strin
 		}
 
 		input := api.SecurityIncidentMarkerInput{MarkerType: markerType}
+		if value, exists := obj["version_range"]; exists && value != nil {
+			versionRange, ok := value.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s[%d].version_range must be a string", key, i)
+			}
+			input.VersionRange = &versionRange
+		}
 		input.Purl, _ = obj["purl"].(string)
 		if value, exists := obj["cpe"]; exists && value != nil {
 			cpe, ok := value.(string)
@@ -3185,6 +3192,7 @@ func formatSecurityIncidentUpdate(update *api.SecurityIncidentUpdate) map[string
 
 func formatSecurityIncidentMarker(marker *api.SecurityIncidentMarker) map[string]interface{} {
 	return map[string]interface{}{
+		"version_range":       marker.VersionRange,
 		"id":                  marker.ID,
 		"markerType":          marker.MarkerType,
 		"purl":                marker.Purl,
