@@ -41,32 +41,21 @@ func (c *Client) RunSecurityIncidentMatchComparison(ctx context.Context, input m
 
 func (c *Client) GetSecurityIncidentMatchComparison(ctx context.Context, runID, reportIncidentID string, includeContent bool) (map[string]interface{}, error) {
 	query := graphql.SecurityIncidentMatchComparisonQuery
+	variables := map[string]interface{}{"runId": runID}
 	if includeContent && reportIncidentID != "" {
+		query = strings.Replace(query, "$runId: Uuid!", "$runId: Uuid!, $reportIncidentId: Uuid", 1)
+		query = strings.Replace(query, "reports {", "reports(incidentId: $reportIncidentId) {", 1)
 		query = strings.Replace(query, "ready filename contentType", "ready filename contentType content", 1)
+		variables["reportIncidentId"] = reportIncidentID
 	}
 	var response struct {
 		Run map[string]interface{} `json:"securityIncidentMatchComparison"`
 	}
-	if err := c.gql.Execute(ctx, query, map[string]interface{}{"runId": runID}, &response); err != nil {
+	if err := c.gql.Execute(ctx, query, variables, &response); err != nil {
 		return nil, err
-	}
-	if reports, ok := response.Run["reports"].([]interface{}); ok {
-		for _, value := range reports {
-			report, ok := value.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			if download, ok := report["download"].(map[string]interface{}); ok {
-				if !includeContent || !strings.EqualFold(reportIncidentID, stringValue(report["incidentId"])) || reportIncidentID == "" {
-					delete(download, "content")
-				}
-			}
-		}
 	}
 	return response.Run, nil
 }
-
-func stringValue(value interface{}) string { result, _ := value.(string); return result }
 
 func (c *Client) ListSecurityIncidentMatchComparisons(ctx context.Context, input map[string]interface{}) (map[string]interface{}, error) {
 	var response struct {
