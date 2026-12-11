@@ -77,14 +77,14 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 		"Whitespace, leading =, empty tokens, duplicate/equal Debian versions and unordered constraints are rejected, not repaired", "* must stand alone", "decode once", "decoded canonical text",
 		"unsupported_version_ecosystem:<type>", "CPE ranges, versioned PURLs and complete name/version pairs are rejected", "binary-package", "epoch/upstream/revision", "bookworm and debian-12 normalize together",
 		"ubuntu-22.04", "jammy", "range_release_unresolved", "conditions.distros compares exact spellings", "concrete arch", "published linked rule", "running_on_unsupported", "one installed component", "coverage limits",
-		"no distro release constraint", "no upper bound", "* and exclusion-only", "release-scoped exact-only ranges are not broad", "existing rake preview", "security_incidents:preview_purl_matching[<incident_id>]", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "broad_range_unreviewed",
+		"no distro release constraint", "no upper bound", "* and exclusion-only", "release-scoped exact-only ranges are not broad", "preview_security_incident_draft_marker", "read its report", "broad_range_unreviewed",
 		"Missing/wildcard/unparseable installed versions and unresolved releases stay unknown", "without string-order fallback or automatic creation", "Parsing and evaluation stay in lynk-api",
 	} {
 		if !strings.Contains(property["description"].(string), text) {
 			t.Errorf("missing range help %q", text)
 		}
 	}
-	for _, text := range []string{"ordinary live and dry-run scans do not evaluate ranges", "queuing a scan after adding markers does not change that", "evaluable is marker validity in published rule context", "not evidence of artifact applicability or completed dry-run review"} {
+	for _, text := range []string{"Range, CPE and exact-PURL matching changes have no live impact until their method is approved and the live switch has shipped", "Distro-only and case-only PURL variants stay rejected until exact PURL is approved", "evaluable is marker validity in published rule context", "not evidence of artifact applicability or completed dry-run review"} {
 		if !strings.Contains(tool.Description, text) {
 			t.Errorf("missing tool help %q", text)
 		}
@@ -102,7 +102,7 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 			t.Fatal("range attestation must remain optional")
 		}
 	}
-	for _, text := range []string{"recorded dry-run review", "range_dry_run_reviewed=true", "range_dry_run_review_missing", "security_incidents:preview_purl_matching[<incident_id>]", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "release-scoped exact-only ranges are not broad"} {
+	for _, text := range []string{"recorded dry-run review", "range_dry_run_reviewed=true", "range_dry_run_review_missing", "preview_security_incident_draft_marker", "read its report", "release-scoped exact-only ranges are not broad"} {
 		if !strings.Contains(publish.Description, text) {
 			t.Errorf("missing publication help %q", text)
 		}
@@ -210,7 +210,7 @@ func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
 			t.Errorf("missing help %q", text)
 		}
 	}
-	for _, text := range []string{"operator manage permission", "confirm=true", "operator preview", "ordinary live and dry-run scans do not evaluate CPEs"} {
+	for _, text := range []string{"operator manage permission", "confirm=true", "preview_security_incident_draft_marker", "live switch has shipped"} {
 		if !strings.Contains(tool.Description, text) {
 			t.Errorf("missing tool help %q", text)
 		}
