@@ -3321,6 +3321,9 @@ func formatSecurityIncidentDryRunResult(result *api.SecurityIncidentDryRunResult
 	}
 
 	formatted := map[string]interface{}{
+		"inventoryScope":    result.InventoryScope,
+		"diagnostic":        result.Diagnostic,
+		"scopeLabel":        "Diagnostic scope",
 		"status":            result.Status,
 		"error":             result.Error,
 		"completedAt":       result.CompletedAt,

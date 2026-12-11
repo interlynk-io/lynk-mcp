@@ -256,6 +256,8 @@ type SecurityIncidentDryRunResultInput struct {
 
 // SecurityIncidentDryRunResult contains dry-run scan status and optional org findings.
 type SecurityIncidentDryRunResult struct {
+	InventoryScope    string
+	Diagnostic        bool
 	Status            string
 	Error             string
 	CompletedAt       *time.Time
@@ -714,6 +716,8 @@ func (c *Client) securityIncidentMutationWithVars(ctx context.Context, query, fi
 }
 
 type dryRunResultGraphQL struct {
+	InventoryScope    string                   `json:"inventoryScope"`
+	Diagnostic        bool                     `json:"diagnostic"`
 	Status            string                   `json:"status"`
 	Error             string                   `json:"error"`
 	CompletedAt       *time.Time               `json:"completedAt"`
@@ -940,6 +944,8 @@ func mapSecurityIncidentDryRunResult(input dryRunResultGraphQL) SecurityIncident
 	}
 
 	return SecurityIncidentDryRunResult{
+		InventoryScope:    input.InventoryScope,
+		Diagnostic:        input.Diagnostic,
 		Status:            input.Status,
 		Error:             input.Error,
 		CompletedAt:       input.CompletedAt,

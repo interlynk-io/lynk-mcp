@@ -418,6 +418,7 @@ const (
 	SecurityIncidentDryRunResultQuery = `
 		query SecurityIncidentDryRunResult($incidentId: Uuid!) {
 			securityIncidentDryRunResult(incidentId: $incidentId) {
+ inventoryScope diagnostic
 				status
 				error
 				completedAt
@@ -437,6 +438,7 @@ const (
 	SecurityIncidentDryRunOrgResultQuery = `
 		query SecurityIncidentDryRunOrgResult($incidentId: Uuid!, $orgId: Uuid!, $first: Int, $after: String) {
 			securityIncidentDryRunResult(incidentId: $incidentId) {
+ inventoryScope diagnostic
 				status
 				error
 				completedAt
