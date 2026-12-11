@@ -325,3 +325,64 @@ func TestDryRunResult_LabelsDiagnosticScope(t *testing.T) {
 		t.Fatal(output)
 	}
 }
+
+func TestMatchingApprovals_IgnoresUnadvertisedArguments(t *testing.T) {
+	for _, name := range []string{"approve_security_incident_match_method", "revoke_security_incident_match_method"} {
+		t.Run(name, func(t *testing.T) {
+			client := &matchingClient{result: &api.SecurityIncidentMatchResult{}}
+			args := map[string]interface{}{
+				"confirm": true, "match_method": "purl", "run_id": "run",
+				"organization_ids": []interface{}{"org"}, "inventory_scope": "diagnostic",
+				"incident_ids": []interface{}{"incident"}, "expectations": []interface{}{},
+				"baseline_date": "2026-12-01", "reviewer": "ignored",
+			}
+			result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), name)
+			want := map[string]interface{}{"matchMethod": "PURL"}
+			if name == "approve_security_incident_match_method" {
+				want["runId"] = "run"
+			}
+			if err != nil || result.IsError || !reflect.DeepEqual(client.input, want) {
+				t.Fatalf("input=%#v want=%#v result=%#v err=%v", client.input, want, result, err)
+			}
+		})
+	}
+}
+
+func TestDraftPreview_IgnoresUnadvertisedArguments(t *testing.T) {
+	client := &matchingClient{result: &api.SecurityIncidentMatchResult{}}
+	args := map[string]interface{}{
+		"confirm": true, "incident_id": "incident", "organization_ids": []interface{}{"org"},
+		"inventory_scope": "diagnostic", "purl": "pkg:deb/x", "version_range": "vers:deb/<2",
+		"expectations": "/does/not/exist.json", "baseline_date": "2026-12-01",
+		"incident_ids": []interface{}{"other"}, "match_method": "cpe", "run_id": "ignored",
+	}
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "preview_security_incident_draft_marker")
+	want := map[string]interface{}{
+		"organizationIds": []interface{}{"org"}, "inventoryScope": "DIAGNOSTIC", "incidentIds": []string{"incident"},
+		"draftMarker": map[string]interface{}{"purl": "pkg:deb/x", "versionRange": "vers:deb/<2"},
+	}
+	if err != nil || result.IsError || !reflect.DeepEqual(client.input, want) {
+		t.Fatalf("input=%#v want=%#v result=%#v err=%v", client.input, want, result, err)
+	}
+}
+
+func TestRunMatchComparison_MapsBOMCSVHeader(t *testing.T) {
+	for _, header := range []string{"incident_id", `"incident_id"`} {
+		t.Run(header, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "expectations.csv")
+			content := "\xef\xbb\xbf" + header + ",marker_id,component_id,expected\nincident,marker,component,matched\n"
+			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			client := &matchingClient{result: &api.SecurityIncidentMatchResult{}}
+			args := map[string]interface{}{"confirm": true, "organization_ids": []interface{}{"org"}, "expectations": path}
+			result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "run_security_incident_match_comparison")
+			want := map[string]interface{}{"organizationIds": []interface{}{"org"}, "expectations": []interface{}{map[string]interface{}{
+				"incidentId": "incident", "markerId": "marker", "componentId": "component", "expected": "matched",
+			}}}
+			if err != nil || result.IsError || !reflect.DeepEqual(client.input, want) {
+				t.Fatalf("input=%#v want=%#v result=%#v err=%v", client.input, want, result, err)
+			}
+		})
+	}
+}

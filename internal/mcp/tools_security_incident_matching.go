@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"bufio"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -136,7 +137,16 @@ func (s *Server) handleSecurityIncidentMatching(ctx context.Context, request mcp
 		}
 		return formatResult(map[string]interface{}{"approvals": result, "nameVersion": "Legacy, unchanged"})
 	}
-	input := mapAdvisoryToolInput(args, map[string]string{"organization_ids": "organizationIds", "inventory_scope": "inventoryScope", "incident_ids": "incidentIds", "expectations": "expectations", "baseline_date": "baselineDate", "match_method": "matchMethod", "run_id": "runId"})
+	fields := map[string]string{"organization_ids": "organizationIds", "inventory_scope": "inventoryScope", "incident_ids": "incidentIds", "expectations": "expectations", "baseline_date": "baselineDate"}
+	switch name {
+	case "preview_security_incident_draft_marker":
+		fields = map[string]string{"organization_ids": "organizationIds", "inventory_scope": "inventoryScope"}
+	case "approve_security_incident_match_method":
+		fields = map[string]string{"match_method": "matchMethod", "run_id": "runId"}
+	case "revoke_security_incident_match_method":
+		fields = map[string]string{"match_method": "matchMethod"}
+	}
+	input := mapAdvisoryToolInput(args, fields)
 	for _, key := range []string{"inventoryScope", "matchMethod"} {
 		if value, ok := input[key].(string); ok {
 			input[key] = strings.ToUpper(value)
@@ -227,7 +237,11 @@ func matchingExpectations(value interface{}) ([]interface{}, error) {
 				return nil, fmt.Errorf("Expectations JSON must contain one list")
 			}
 		case ".csv":
-			reader := csv.NewReader(file)
+			buffer := bufio.NewReader(file)
+			if prefix, _ := buffer.Peek(3); string(prefix) == "\xef\xbb\xbf" {
+				_, _ = buffer.Discard(3)
+			}
+			reader := csv.NewReader(buffer)
 			headers, err := reader.Read()
 			if err != nil {
 				return nil, fmt.Errorf("Read expectations CSV header: %w", err)
