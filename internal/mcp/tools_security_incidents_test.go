@@ -25,6 +25,86 @@ import (
 	mcpg "github.com/mark3labs/mcp-go/mcp"
 )
 
+func TestHandleAddSecurityIncidentMarkers_PreservesVersionRangeErrors(t *testing.T) {
+	message := `Version range version_range_unparseable. Leading = in constraint "=1"; write exact versions without =. Example: vers:deb/>=1.0|<2.0.`
+	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Errors: []string{message, "second complete error"}}}
+	request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:deb/debian/openssl?distro=bookworm", "version_range": "vers:deb/=1"}}})
+	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
+	if err != nil || !result.IsError || result.Content[0].(mcpg.TextContent).Text != "Failed to add security incident markers: "+message+"; second complete error" {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+func TestHandlePublishSecurityIncidentRuleRevision_PreservesRangeReview(t *testing.T) {
+	for _, attestation := range []interface{}{nil, false, true} {
+		for _, message := range []string{"", "range_dry_run_review_missing", "match_methods_mismatch"} {
+			args := map[string]interface{}{"confirm": true, "revision_id": "revision", "rule_evidence": true, "marker_relevance": true, "match_methods": true, "coverage_limits": true}
+			want := map[string]interface{}{"revisionId": "revision", "ruleEvidence": true, "markerRelevance": true, "matchMethods": true, "coverageLimits": true}
+			if attestation != nil {
+				args["range_dry_run_reviewed"] = attestation
+				want["rangeDryRunReviewed"] = attestation
+			}
+			client := &advisoryClient{result: &api.SecurityIncidentAdvisoryResult{Revision: map[string]interface{}{"id": "revision"}}}
+			if message != "" {
+				client.result.Errors = []string{message, "second complete error"}
+			}
+			result, err := (&Server{client: client}).handlePublishSecurityIncidentRuleRevision(context.Background(), advisoryRequest(args))
+			if err != nil || !reflect.DeepEqual(client.input, want) || result.IsError != (message != "") {
+				t.Fatalf("input=%#v result=%#v err=%v", client.input, result, err)
+			}
+			if message != "" && result.Content[0].(mcpg.TextContent).Text != "Failed to publish security incident rule revision: "+message+"; second complete error" {
+				t.Fatalf("error=%#v", result.Content)
+			}
+		}
+	}
+}
+
+func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
+	server := NewServer(nil, nil)
+	tool := server.mcp.GetTool("add_security_incident_markers").Tool
+	properties := tool.InputSchema.Properties["markers"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+	property := properties["version_range"].(map[string]interface{})
+	if property["type"] != "string" {
+		t.Fatalf("range schema=%#v", property)
+	}
+	for _, text := range []string{
+		"component_identity", "versionless pkg:deb", "pkg:deb/debian/openssl?distro=bookworm", "vers:deb/>=1.0|!=1.2-3|<1.4-2",
+		"Bare versions are exact", ">/>= and </<=", "!= excludes", "| separates", "ascending Debian version order", "alternating bounds", "vers:deb/>=1|<2|>=3|<4",
+		"Whitespace, leading =, empty tokens, duplicate/equal Debian versions and unordered constraints are rejected, not repaired", "* must stand alone", "decode once", "decoded canonical text",
+		"unsupported_version_ecosystem:<type>", "CPE ranges, versioned PURLs and complete name/version pairs are rejected", "binary-package", "epoch/upstream/revision", "bookworm and debian-12 normalize together",
+		"ubuntu-22.04", "jammy", "range_release_unresolved", "conditions.distros compares exact spellings", "concrete arch", "published linked rule", "running_on_unsupported", "one installed component", "coverage limits",
+		"no distro release constraint", "no upper bound", "* and exclusion-only", "release-scoped exact-only ranges are not broad", "existing rake preview", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "broad_range_unreviewed",
+		"Missing/wildcard/unparseable installed versions and unresolved releases stay unknown", "without string-order fallback or automatic creation", "Parsing and evaluation stay in lynk-api",
+	} {
+		if !strings.Contains(property["description"].(string), text) {
+			t.Errorf("missing range help %q", text)
+		}
+	}
+	for _, text := range []string{"ordinary live and dry-run scans do not evaluate ranges", "queuing a scan after adding markers does not change that", "evaluable is marker validity in published rule context", "not evidence of artifact applicability or completed dry-run review"} {
+		if !strings.Contains(tool.Description, text) {
+			t.Errorf("missing tool help %q", text)
+		}
+	}
+	publish := server.mcp.GetTool("publish_security_incident_rule_revision").Tool
+	var schema map[string]interface{}
+	if err := json.Unmarshal(publish.RawInputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := schema["properties"].(map[string]interface{})["range_dry_run_reviewed"].(map[string]interface{})["type"]; got != "boolean" {
+		t.Fatalf("range attestation type=%v", got)
+	}
+	for _, field := range schema["required"].([]interface{}) {
+		if field == "range_dry_run_reviewed" {
+			t.Fatal("range attestation must remain optional")
+		}
+	}
+	for _, text := range []string{"recorded dry-run review", "range_dry_run_reviewed=true", "range_dry_run_review_missing", "DRAFT_PURL", "DRAFT_VERSION_RANGE", "release-scoped exact-only ranges are not broad"} {
+		if !strings.Contains(publish.Description, text) {
+			t.Errorf("missing publication help %q", text)
+		}
+	}
+}
+
 func TestHandleAddSecurityIncidentMarkers_PreservesCpe(t *testing.T) {
 	for _, supplied := range []bool{true, false} {
 		for _, value := range []string{"", ` cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:literal\*\?:* `} {
@@ -66,7 +146,7 @@ func TestHandleAddSecurityIncidentMarkers_QualifiesCpeScanBehavior(t *testing.T)
 	if err != nil || result.IsError {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
-	want := "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs."
+	want := "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs. Range evaluation is also preview-only: ordinary live and dry-run scans do not evaluate ranges, and queuing a scan after adding markers does not change that."
 	if got := toolResultMap(t, result)["scanBehavior"]; got != want {
 		t.Fatalf("scanBehavior=%q, want %q", got, want)
 	}
@@ -136,7 +216,7 @@ func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := definition["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["supported_match_methods"].(map[string]interface{})["description"].(string)
-	for _, text := range []string{"cpe, purl or both", "validated markers", "match_methods_mismatch", "empty array with marker_ids: []"} {
+	for _, text := range []string{"purl_range, purl, cpe or their combinations", "validated markers", "match_methods_mismatch", "empty array with marker_ids: []"} {
 		if !strings.Contains(rule, text) {
 			t.Errorf("missing rule help %q", text)
 		}
@@ -335,5 +415,124 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpeValidationErrors(t *testin
 		if input.Cpe == nil || *input.Cpe != "" || input.Purl != "pkg:npm/foo@1" || input.ComponentName != "foo" || input.ComponentVersion != "1" {
 			t.Fatalf("conflicting input altered: %#v", input)
 		}
+	}
+}
+
+func TestHandleAddSecurityIncidentMarkers_PreservesVersionRange(t *testing.T) {
+	for _, supplied := range []bool{true, false} {
+		for _, value := range []string{"", ` vers:deb/>=1%3A1|<1%3A2 `} {
+			marker := map[string]interface{}{"marker_type": "component_identity"}
+			want := api.SecurityIncidentMarkerInput{MarkerType: "component_identity"}
+			if supplied {
+				marker["version_range"] = value
+				want.VersionRange = &value
+			}
+			savedRange := want.VersionRange
+			canonical := "vers:deb/>=1:1|<1:2"
+			if supplied && value != "" {
+				savedRange = &canonical
+			}
+			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{{VersionRange: savedRange, Evaluable: true}}}}
+			args := map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+			if err != nil || result.IsError || !reflect.DeepEqual(client.addIncidentMarkersInput, []api.SecurityIncidentMarkerInput{want}) {
+				t.Fatalf("input=%#v result=%#v err=%v", client.addIncidentMarkersInput, result, err)
+			}
+			output := toolResultMap(t, result)["markers"].([]interface{})[0].(map[string]interface{})
+			var wantVersionRange interface{}
+			if savedRange != nil {
+				wantVersionRange = *savedRange
+			}
+			if versionRange, exists := output["version_range"]; !exists || versionRange != wantVersionRange || output["evaluable"] != true || output["notEvaluableReason"] != nil {
+				t.Fatalf("output=%#v", output)
+			}
+			for _, confirm := range []interface{}{nil, false, "true"} {
+				args["confirm"] = confirm
+				guarded, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+				if err != nil || !guarded.IsError || client.addIncidentMarkersCalls != 1 {
+					t.Fatalf("confirm=%v allowed write", confirm)
+				}
+			}
+		}
+	}
+}
+
+func TestSecurityIncidentHandlers_ReturnNullableVersionRangeAndEvaluability(t *testing.T) {
+	versionRange := `vers:deb/>=1:1|<1:2`
+	reason := "no_reviewed_rule"
+	for _, value := range []*string{nil, &versionRange} {
+		for _, evaluable := range []bool{true, false} {
+			marker := api.SecurityIncidentMarker{VersionRange: value, Evaluable: evaluable}
+			if !evaluable {
+				marker.NotEvaluableReason = &reason
+			}
+			for _, operation := range []string{"incident", "add", "withdraw"} {
+				var result *mcpg.CallToolResult
+				var err error
+				switch operation {
+				case "incident":
+					client := &advisoryClient{incident: &api.SecurityIncident{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleGetSecurityIncident(context.Background(), advisoryRequest(map[string]interface{}{"id": "incident"}))
+				case "add":
+					client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), addIncidentMarkersRequest("pkg:npm/foo@1"))
+				case "withdraw":
+					client := &fakeLynkClient{withdrawMarkersResult: &api.SecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleWithdrawSecurityIncidentMarkers(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "marker_ids": []interface{}{"marker"}}))
+				}
+				if err != nil || result.IsError {
+					t.Fatalf("%s result=%#v err=%v", operation, result, err)
+				}
+				output := toolResultMap(t, result)["markers"].([]interface{})[0].(map[string]interface{})
+				var wantVersionRange, wantReason interface{}
+				if value != nil {
+					wantVersionRange = *value
+				}
+				if !evaluable {
+					wantReason = reason
+				}
+				got, exists := output["version_range"]
+				if !exists || got != wantVersionRange || output["evaluable"] != evaluable || output["notEvaluableReason"] != wantReason {
+					t.Fatalf("%s output=%#v", operation, output)
+				}
+			}
+		}
+	}
+}
+
+func TestHandleAddSecurityIncidentMarkers_ChecksVersionRangeType(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		value interface{}
+	}{
+		{"number", float64(1)},
+		{"boolean", true},
+		{"array", []interface{}{"version_range"}},
+		{"object", map[string]interface{}{"version_range": "value"}},
+		{"null", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
+			request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{
+				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/first@1"},
+				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/second@1", "version_range": tt.value},
+			}})
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.value == nil {
+				if result.IsError || client.addIncidentMarkersCalls != 1 || client.addIncidentMarkersInput[1].VersionRange != nil {
+					t.Fatalf("null was not omitted: result=%#v calls=%d inputs=%#v", result, client.addIncidentMarkersCalls, client.addIncidentMarkersInput)
+				}
+				return
+			}
+			if !result.IsError || client.addIncidentMarkersCalls != 0 {
+				t.Fatalf("invalid version_range allowed write: result=%#v calls=%d", result, client.addIncidentMarkersCalls)
+			}
+			if got := result.Content[0].(mcpg.TextContent).Text; got != "markers[1].version_range must be a string" {
+				t.Fatalf("error=%q", got)
+			}
+		})
 	}
 }

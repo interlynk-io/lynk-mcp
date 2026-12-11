@@ -22,6 +22,33 @@ import (
 	"testing"
 )
 
+func TestAddSecurityIncidentMarkers_PreservesVersionRangeErrors(t *testing.T) {
+	message := `Version range version_range_unparseable. Leading = in constraint "=1"; write exact versions without =. Example: vers:deb/>=1.0|<2.0.`
+	payload, _ := json.Marshal(map[string]interface{}{"addSecurityIncidentMarkers": map[string]interface{}{"errors": []string{message, "second complete error"}}})
+	gql := &fakeGraphQLExecutor{pages: []string{string(payload)}}
+	result, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+	if err != nil || !reflect.DeepEqual(result.Errors, []string{message, "second complete error"}) {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+func TestPublishSecurityIncidentRuleRevision_PreservesRangeReview(t *testing.T) {
+	for _, attestation := range []interface{}{nil, false, true} {
+		for _, message := range []string{"range_dry_run_review_missing", "match_methods_mismatch"} {
+			input := map[string]interface{}{"revisionId": "revision", "ruleEvidence": true, "markerRelevance": true, "matchMethods": true, "coverageLimits": true}
+			if attestation != nil {
+				input["rangeDryRunReviewed"] = attestation
+			}
+			payload, _ := json.Marshal(map[string]interface{}{"publishSecurityIncidentRuleRevision": map[string]interface{}{"errors": []string{message}}})
+			gql := &fakeGraphQLExecutor{pages: []string{string(payload)}}
+			result, err := (&Client{gql: gql}).PublishSecurityIncidentRuleRevision(context.Background(), input)
+			if err != nil || !reflect.DeepEqual(gql.requests[0]["input"], input) || !reflect.DeepEqual(result.Errors, []string{message}) {
+				t.Fatalf("input=%#v result=%#v err=%v", gql.requests, result, err)
+			}
+		}
+	}
+}
+
 func TestAddSecurityIncidentMarkers_PreservesCpeInput(t *testing.T) {
 	escaped := ` cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:literal\*\?:* `
 	empty := ""
@@ -474,5 +501,89 @@ func TestAddSecurityIncidentMarkers_PreservesCpeValidationErrors(t *testing.T) {
 	result, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", nil)
 	if err != nil || !reflect.DeepEqual(result.Errors, messages) {
 		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+func TestAddSecurityIncidentMarkers_PreservesVersionRangeInput(t *testing.T) {
+	escaped := ` vers:deb/>=1%3A1|<1%3A2 `
+	empty := ""
+	inputs := []SecurityIncidentMarkerInput{{MarkerType: "component_identity", VersionRange: &escaped}, {MarkerType: "component_identity", VersionRange: &empty}, {MarkerType: "component_identity"}}
+	gql := &fakeGraphQLExecutor{pages: []string{`{"addSecurityIncidentMarkers":{"markers":[],"errors":[]}}`}}
+	if _, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", inputs); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(gql.requests[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var variables struct {
+		Markers []map[string]interface{} `json:"markers"`
+	}
+	if err := json.Unmarshal(encoded, &variables); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []map[string]interface{}{{"markerType": "component_identity", "versionRange": escaped}, {"markerType": "component_identity", "versionRange": ""}, {"markerType": "component_identity"}} {
+		if !reflect.DeepEqual(variables.Markers[i], want) {
+			t.Fatalf("marker %d = %#v, want %#v", i, variables.Markers[i], want)
+		}
+	}
+}
+
+func TestSecurityIncidentMarkers_MapsNullableVersionRangeAndEvaluability(t *testing.T) {
+	for _, versionRange := range []interface{}{nil, `vers:deb/>=1:1|<1:2`} {
+		for _, evaluable := range []bool{true, false} {
+			var reason interface{}
+			if !evaluable {
+				reason = "no_reviewed_rule"
+			}
+			payload, err := json.Marshal(map[string]interface{}{"markers": []interface{}{map[string]interface{}{"versionRange": versionRange, "evaluable": evaluable, "notEvaluableReason": reason}}, "errors": []string{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, operation := range []string{"securityIncident", "addSecurityIncidentMarkers", "withdrawSecurityIncidentMarkers"} {
+				gql := &fakeGraphQLExecutor{pages: []string{`{"` + operation + `":` + string(payload) + `}`}}
+				client := &Client{gql: gql}
+				var markers []SecurityIncidentMarker
+				switch operation {
+				case "securityIncident":
+					result, err := client.GetSecurityIncident(context.Background(), "incident")
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "addSecurityIncidentMarkers":
+					result, err := client.AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "withdrawSecurityIncidentMarkers":
+					result, err := client.WithdrawSecurityIncidentMarkers(context.Background(), "incident", []string{"marker"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				}
+				if len(markers) != 1 {
+					t.Fatalf("%s markers = %#v", operation, markers)
+				}
+				marker := markers[0]
+				var gotVersionRange, gotReason interface{}
+				if marker.VersionRange != nil {
+					gotVersionRange = *marker.VersionRange
+				}
+				if marker.NotEvaluableReason != nil {
+					gotReason = *marker.NotEvaluableReason
+				}
+				if gotVersionRange != versionRange || marker.Evaluable != evaluable || gotReason != reason {
+					t.Fatalf("%s marker = %#v", operation, marker)
+				}
+				for _, field := range []string{"\n\t\tversionRange\n", "evaluable", "notEvaluableReason"} {
+					if !strings.Contains(strings.ReplaceAll(gql.queries[0], "\t\t\t\t\t", "\t\t"), field) {
+						t.Errorf("%s query omits %q", operation, field)
+					}
+				}
+			}
+		}
 	}
 }

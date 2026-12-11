@@ -37,7 +37,7 @@ func TestSecurityIncidentAdvisoryWrites_MapsRelayInputsAndPayloads(t *testing.T)
 	} {
 		t.Run(operation.field, func(t *testing.T) {
 			for _, failed := range []bool{false, true} {
-				payload := `{"advisory":{"id":"advisory","sourceUrl":null},"revision":{"id":"revision","conditions":{"source_package":{"name":"xz"}},"fixEvidence":[{"artifact_purl":"pkg:deb/xz@1"}],"published":true,"supportedMatchMethods":["cpe"]},"coverageSummary":[{"ruleKey":"binary","supportedMatchMethods":["cpe","purl"],"validatedIndicatorCount":1}],"errors":[]}`
+				payload := `{"advisory":{"id":"advisory","sourceUrl":null},"revision":{"id":"revision","conditions":{"source_package":{"name":"xz"}},"fixEvidence":[{"artifact_purl":"pkg:deb/xz@1"}],"published":true,"supportedMatchMethods":["purl_range"]},"coverageSummary":[{"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"],"validatedIndicatorCount":1}],"errors":[]}`
 				if failed {
 					payload = `{"advisory":null,"revision":null,"coverageSummary":null,"errors":["reviewer_missing","stale_markers:a,b","newer_revision_exists","Fix evidence digest missing or invalid"]}`
 				}
@@ -89,8 +89,8 @@ func TestSecurityIncidentAdvisoryWrites_PropagatesGraphQLErrors(t *testing.T) {
 	}
 }
 
-func TestSecurityIncidentRuleRevision_PreservesCpeMethodsAndMismatch(t *testing.T) {
-	for _, methods := range [][]string{{"cpe"}, {"cpe", "purl"}} {
+func TestSecurityIncidentRuleRevision_PreservesIndicatorMethodsAndMismatch(t *testing.T) {
+	for _, methods := range [][]string{{"cpe"}, {"cpe", "purl"}, {"purl_range"}, {"purl_range", "purl", "cpe"}} {
 		payload, err := json.Marshal(map[string]interface{}{"saveSecurityIncidentRuleRevision": map[string]interface{}{"revision": map[string]interface{}{"supportedMatchMethods": methods}, "errors": []string{}}})
 		if err != nil {
 			t.Fatal(err)
@@ -155,9 +155,9 @@ func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 
 func TestGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 	for _, operator := range []bool{true, false} {
-		payload := `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl"]}],"advisories":[],"creationGate":null,"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":null,"advisoryIdentifiers":[],"evaluable":true,"notEvaluableReason":null}]}`
+		payload := `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"]}],"advisories":[],"creationGate":null,"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":null,"advisoryIdentifiers":[],"evaluable":true,"notEvaluableReason":null}]}`
 		if operator {
-			payload = `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl"]}],"creationGate":{"allowed":true},"advisories":[{"rules":[{"key":"binary","creationGate":{"allowed":true},"latestRevision":{"published":true,"supportedMatchMethods":["cpe"]},"publishedRevision":{"id":"reviewed","supportedMatchMethods":["cpe"]},"revisions":[{"id":"reviewed","supportedMatchMethods":["cpe"]}]}]}],"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":[{"advisory_stable_identifier":"CVE-1","rule_key":"binary"}],"advisoryIdentifiers":["CVE-1"],"evaluable":true,"notEvaluableReason":null}]}`
+			payload = `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"]}],"creationGate":{"allowed":true},"advisories":[{"rules":[{"key":"binary","creationGate":{"allowed":true},"latestRevision":{"published":true,"supportedMatchMethods":["purl_range"]},"publishedRevision":{"id":"reviewed","supportedMatchMethods":["purl_range"]},"revisions":[{"id":"reviewed","supportedMatchMethods":["purl_range"]}]}]}],"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":[{"advisory_stable_identifier":"CVE-1","rule_key":"binary"}],"advisoryIdentifiers":["CVE-1"],"evaluable":true,"notEvaluableReason":null}]}`
 		}
 		gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":` + payload + `}`}}
 		client := &Client{gql: gql}
