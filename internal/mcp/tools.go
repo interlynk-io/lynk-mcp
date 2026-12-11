@@ -1554,7 +1554,7 @@ func (s *Server) handleAddSecurityIncidentMarkers(ctx context.Context, request m
 	return formatResult(map[string]interface{}{
 		"markers":      formatted,
 		"totalCount":   len(formatted),
-		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs. Range evaluation is also preview-only: ordinary live and dry-run scans do not evaluate ranges, and queuing a scan after adding markers does not change that.",
+		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers. Use preview_security_incident_draft_marker for CPE and range previews; ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped.",
 	})
 }
 

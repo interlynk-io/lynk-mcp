@@ -84,7 +84,7 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 			t.Errorf("missing range help %q", text)
 		}
 	}
-	for _, text := range []string{"Range, CPE and exact-PURL matching changes have no live impact until their method is approved and the live switch has shipped", "Distro-only and case-only PURL variants stay rejected until exact PURL is approved", "evaluable is marker validity in published rule context", "not evidence of artifact applicability or completed dry-run review"} {
+	for _, text := range []string{"ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped", "Range, CPE and exact-PURL matching changes have no live impact until their method is approved and the live switch has shipped", "Distro-only and case-only PURL variants stay rejected until exact PURL is approved", "evaluable is marker validity in published rule context", "not evidence of artifact applicability or completed dry-run review"} {
 		if !strings.Contains(tool.Description, text) {
 			t.Errorf("missing tool help %q", text)
 		}
@@ -154,7 +154,7 @@ func TestHandleAddSecurityIncidentMarkers_QualifiesCpeScanBehavior(t *testing.T)
 	if err != nil || result.IsError {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
-	want := "If the incident is active or resolved, the API queues impact scanning for the added markers. CPE indicators are evaluated only in the API operator preview; queuing a scan does not evaluate them, and ordinary live and dry-run scans do not evaluate CPEs. Range evaluation is also preview-only: ordinary live and dry-run scans do not evaluate ranges, and queuing a scan after adding markers does not change that."
+	want := "If the incident is active or resolved, the API queues impact scanning for the added markers. Use preview_security_incident_draft_marker for CPE and range previews; ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped."
 	if got := toolResultMap(t, result)["scanBehavior"]; got != want {
 		t.Fatalf("scanBehavior=%q, want %q", got, want)
 	}
@@ -210,7 +210,7 @@ func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
 			t.Errorf("missing help %q", text)
 		}
 	}
-	for _, text := range []string{"operator manage permission", "confirm=true", "preview_security_incident_draft_marker", "live switch has shipped"} {
+	for _, text := range []string{"operator manage permission", "confirm=true", "preview_security_incident_draft_marker", "ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped"} {
 		if !strings.Contains(tool.Description, text) {
 			t.Errorf("missing tool help %q", text)
 		}
