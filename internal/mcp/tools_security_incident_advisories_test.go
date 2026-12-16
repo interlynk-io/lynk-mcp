@@ -198,7 +198,7 @@ func TestHandleSaveSecurityIncidentRuleRevision_PreservesOmissionAndNull(t *test
 }
 
 func TestHandleSaveSecurityIncidentRuleRevision_PreservesIndicatorMethods(t *testing.T) {
-	for _, methods := range [][]interface{}{{"cpe"}, {"cpe", "purl"}, {"purl_range"}, {"purl_range", "purl", "cpe"}} {
+	for _, methods := range [][]interface{}{{"cpe"}, {"cpe_range"}, {"cpe", "cpe_range"}, {"cpe", "purl"}, {"purl_range"}, {"purl_range", "purl", "cpe"}} {
 		client := &advisoryClient{result: &api.SecurityIncidentAdvisoryResult{Revision: map[string]interface{}{"supportedMatchMethods": methods}}}
 		result, err := (&Server{client: client}).handleSaveSecurityIncidentRuleRevision(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "advisory_id": "advisory", "rule_key": "binary", "supported_match_methods": methods}))
 		if err != nil || result.IsError || !reflect.DeepEqual(client.input["supportedMatchMethods"], methods) || !reflect.DeepEqual(toolResultMap(t, result)["revision"].(map[string]interface{})["supportedMatchMethods"], methods) {

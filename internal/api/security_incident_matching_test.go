@@ -26,11 +26,15 @@ import (
 func TestMatchingMutations_MapsInputsAndErrors(t *testing.T) {
 	for _, op := range []struct {
 		field, inputType string
+		input            map[string]interface{}
 		call             func(*Client, context.Context, map[string]interface{}) (*SecurityIncidentMatchResult, error)
 	}{
-		{"runSecurityIncidentMatchComparison", "RunMatchComparisonInput!", (*Client).RunSecurityIncidentMatchComparison},
-		{"approveSecurityIncidentMatchMethod", "ApproveMatchMethodInput!", (*Client).ApproveSecurityIncidentMatchMethod},
-		{"revokeSecurityIncidentMatchMethod", "RevokeMatchMethodInput!", (*Client).RevokeSecurityIncidentMatchMethod},
+		{"runSecurityIncidentMatchComparison", "RunMatchComparisonInput!", map[string]interface{}{
+			"organizationIds": []string{"org"}, "incidentIds": []string{"incident"},
+			"draftMarker": map[string]interface{}{"cpe": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*", "versionRange": "vers:intdot/>=3.0.0|<3.0.16"},
+		}, (*Client).RunSecurityIncidentMatchComparison},
+		{"approveSecurityIncidentMatchMethod", "ApproveMatchMethodInput!", map[string]interface{}{"matchMethod": "CPE_RANGE", "runId": "run"}, (*Client).ApproveSecurityIncidentMatchMethod},
+		{"revokeSecurityIncidentMatchMethod", "RevokeMatchMethodInput!", map[string]interface{}{"matchMethod": "CPE_RANGE"}, (*Client).RevokeSecurityIncidentMatchMethod},
 	} {
 		t.Run(op.field, func(t *testing.T) {
 			for _, code := range []string{"", "comparison_is_draft_preview", "comparison_not_completed", "comparison_scope_diagnostic", "comparison_incident_subset", "method_not_compared", "expectations_missing", "history_not_preserved", "catalog_changed", "lookup_index_missing", "already_approved", "reviewer_missing", "not_approved", "variant_markers_active"} {
@@ -40,7 +44,7 @@ func TestMatchingMutations_MapsInputsAndErrors(t *testing.T) {
 				}
 				encoded, _ := json.Marshal(map[string]interface{}{op.field: payload})
 				gql := &fakeGraphQLExecutor{pages: []string{string(encoded)}}
-				input := map[string]interface{}{"organizationIds": []string{"org"}, "draftMarker": map[string]interface{}{"cpe": "exact text"}}
+				input := op.input
 				result, err := op.call(&Client{gql: gql}, context.Background(), input)
 				if err != nil {
 					t.Fatal(err)

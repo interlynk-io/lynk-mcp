@@ -75,7 +75,7 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 		"component_identity", "versionless pkg:deb", "pkg:deb/debian/openssl?distro=bookworm", "vers:deb/>=1.0|!=1.2-3|<1.4-2",
 		"Bare versions are exact", ">/>= and </<=", "!= excludes", "| separates", "ascending Debian version order", "alternating bounds", "vers:deb/>=1|<2|>=3|<4",
 		"Whitespace, leading =, empty tokens, duplicate/equal Debian versions and unordered constraints are rejected, not repaired", "* must stand alone", "decode once", "decoded canonical text",
-		"unsupported_version_ecosystem:<type>", "CPE ranges, versioned PURLs and complete name/version pairs are rejected", "binary-package", "epoch/upstream/revision", "bookworm and debian-12 normalize together",
+		"unsupported_version_ecosystem:<type>", "wildcard version *", "vers:intdot/>=3.0.0|<3.0.16", "Versioned PURLs and complete name/version pairs are rejected", "binary-package", "epoch/upstream/revision", "bookworm and debian-12 normalize together",
 		"ubuntu-22.04", "jammy", "range_release_unresolved", "conditions.distros compares exact spellings", "concrete arch", "published linked rule", "running_on_unsupported", "one installed component", "coverage limits",
 		"no distro release constraint", "no upper bound", "* and exclusion-only", "release-scoped exact-only ranges are not broad", "preview_security_incident_draft_marker", "read its report", "broad_range_unreviewed",
 		"Missing/wildcard/unparseable installed versions and unresolved releases stay unknown", "without string-order fallback or automatic creation", "Parsing and evaluation stay in lynk-api",
@@ -102,7 +102,7 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 			t.Fatal("range attestation must remain optional")
 		}
 	}
-	for _, text := range []string{"recorded dry-run review", "range_dry_run_reviewed=true", "range_dry_run_review_missing", "preview_security_incident_draft_marker", "read its report", "release-scoped exact-only ranges are not broad"} {
+	for _, text := range []string{"recorded dry-run review", "range_dry_run_reviewed=true", "range_dry_run_review_missing", "preview_security_incident_draft_marker", "read its report", "revision being published", "conditions.distros", "open upper tail is always broad"} {
 		if !strings.Contains(publish.Description, text) {
 			t.Errorf("missing publication help %q", text)
 		}
@@ -144,6 +144,25 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpe(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestHandleAddSecurityIncidentMarkers_PreservesCpeRange(t *testing.T) {
+	cpe := "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*"
+	raw, normalized := "vers:intdot/>=3%2E0.0|<3.0.16", "vers:intdot/>=3.0.0|<3.0.16"
+	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{
+		Markers: []api.SecurityIncidentMarker{{Cpe: &cpe, VersionRange: &normalized, Evaluable: true}},
+	}}
+	marker := map[string]interface{}{"marker_type": "component_identity", "cpe": cpe, "version_range": raw}
+	args := map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}
+	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+	want := []api.SecurityIncidentMarkerInput{{MarkerType: "component_identity", Cpe: &cpe, VersionRange: &raw}}
+	if err != nil || result.IsError || !reflect.DeepEqual(client.addIncidentMarkersInput, want) {
+		t.Fatalf("input=%#v result=%#v err=%v", client.addIncidentMarkersInput, result, err)
+	}
+	output := toolResultMap(t, result)["markers"].([]interface{})[0].(map[string]interface{})
+	if output["cpe"] != cpe || output["versionRange"] != normalized || output["evaluable"] != true {
+		t.Fatalf("saved marker=%#v", output)
 	}
 }
 
@@ -205,7 +224,7 @@ func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
 	if cpe["type"] != "string" {
 		t.Fatalf("cpe schema=%#v", cpe)
 	}
-	for _, text := range []string{"cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*", "a, o or h", "vendor, product and version", "cannot share a marker with PURL or a complete component name and version", "* means ANY", "- means NA", "case-insensitive", `\:`, `\*`, `\?`, "CPE 2.2", "When a component lists several CPEs, only its first CPE is matched by vendor and product. Its other CPEs are matched only when spelled exactly as the indicator."} {
+	for _, text := range []string{"cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*", "a, o or h", "Exact CPE requires a concrete version", "With version_range use *", "cannot share a marker with PURL or a complete component name and version", "* means ANY", "- means NA", "case-insensitive", `\:`, `\*`, `\?`, "CPE 2.2", "For exact CPE, only the first CPE is matched by vendor and product", "Later CPEs require exact spelling", "range can evaluate a later related CPE"} {
 		if !strings.Contains(cpe["description"].(string), text) {
 			t.Errorf("missing help %q", text)
 		}
@@ -224,7 +243,7 @@ func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	rule := definition["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})["supported_match_methods"].(map[string]interface{})["description"].(string)
-	for _, text := range []string{"purl_range, purl, cpe or their combinations", "validated markers", "match_methods_mismatch", "empty array with marker_ids: []"} {
+	for _, text := range []string{"purl_range, purl, cpe, cpe_range or their combinations", "validated markers", "match_methods_mismatch", "empty array with marker_ids: []"} {
 		if !strings.Contains(rule, text) {
 			t.Errorf("missing rule help %q", text)
 		}

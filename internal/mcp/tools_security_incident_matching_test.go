@@ -85,6 +85,12 @@ func TestMatchingTools_RegistersSchemasAndGuards(t *testing.T) {
 		if err := json.Unmarshal(tool.Tool.RawInputSchema, &schema); err != nil {
 			t.Fatal(err)
 		}
+		if strings.HasPrefix(name, "approve_") || strings.HasPrefix(name, "revoke_") {
+			method := schema["properties"].(map[string]interface{})["match_method"].(map[string]interface{})
+			if !reflect.DeepEqual(method["enum"], []interface{}{"purl", "purl_range", "cpe", "cpe_range"}) {
+				t.Fatalf("%s methods=%v", name, method["enum"])
+			}
+		}
 		if !strings.Contains(tool.Tool.Description, "manage permission") {
 			t.Fatal(tool.Tool.Description)
 		}
@@ -166,6 +172,23 @@ func TestDraftPreview_MapsOnlySuppliedFields(t *testing.T) {
 	}
 }
 
+func TestDraftPreview_PreservesUnlinkedCpeRange(t *testing.T) {
+	client := &matchingClient{result: &api.SecurityIncidentMatchResult{}}
+	args := map[string]interface{}{
+		"confirm": true, "incident_id": "incident", "organization_ids": []interface{}{"org"},
+		"cpe": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*", "version_range": "vers:intdot/>=3.0.0|<3.0.16",
+		"revision_id": "ignored", "marker_id": "ignored", "range_dry_run_reviewed": true,
+	}
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "preview_security_incident_draft_marker")
+	want := map[string]interface{}{
+		"organizationIds": []interface{}{"org"}, "incidentIds": []string{"incident"},
+		"draftMarker": map[string]interface{}{"cpe": args["cpe"], "versionRange": args["version_range"]},
+	}
+	if err != nil || result.IsError || !reflect.DeepEqual(client.input, want) {
+		t.Fatalf("input=%#v result=%#v err=%v", client.input, result, err)
+	}
+}
+
 func TestMatchingReads_MapsFiltersContentAndLabels(t *testing.T) {
 	for _, include := range []bool{false, true} {
 		client := &matchingClient{run: map[string]interface{}{"runId": "run", "kind": "DRAFT_PREVIEW", "diagnostic": true, "unitsTotal": 3, "unitsCompleted": 2, "error": "invalid_cpe", "reports": []interface{}{map[string]interface{}{"incidentId": "incident"}}}}
@@ -208,9 +231,36 @@ func TestMatchingReads_MapsFiltersContentAndLabels(t *testing.T) {
 	}
 }
 
+func TestGetMatchComparison_PreservesCpeRangeReport(t *testing.T) {
+	sample := []interface{}{
+		map[string]interface{}{"marker_id": "draft", "component_id": "a", "method": "cpe_range", "proposed": "unevaluable", "reason": "broad_range_unreviewed", "history": nil},
+		map[string]interface{}{"marker_id": "saved", "component_id": "b", "method": "cpe_range", "proposed": "matched", "reason": "identity_matched"},
+		map[string]interface{}{"marker_id": "saved", "component_id": "c", "method": "cpe_range", "proposed": "excluded", "reason": "version_outside_range", "history": "retired"},
+	}
+	var report strings.Builder
+	encoder := json.NewEncoder(&report)
+	for _, row := range sample {
+		if err := encoder.Encode(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary := map[string]interface{}{"reasons": map[string]interface{}{"broad_range_unreviewed": float64(1), "identity_matched": float64(1), "version_outside_range": float64(1)}}
+	reports := []interface{}{map[string]interface{}{"incidentId": "incident", "download": map[string]interface{}{"ready": true, "content": report.String()}}}
+	client := &matchingClient{run: map[string]interface{}{"kind": "DRAFT_PREVIEW", "sample": sample, "summary": summary, "reports": reports}}
+	args := map[string]interface{}{"run_id": "run", "report_incident_id": "incident", "include_report_content": true}
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "get_security_incident_match_comparison")
+	if err != nil || result.IsError {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+	got := toolResultMap(t, result)
+	if !reflect.DeepEqual(got["sample"], sample) || !reflect.DeepEqual(got["summary"], summary) || !reflect.DeepEqual(got["reports"], reports) || got["approvable"] != false {
+		t.Fatalf("report=%#v", got)
+	}
+}
+
 func TestMatchingApprovals_MapsMethodsAndEveryError(t *testing.T) {
 	for _, name := range []string{"approve_security_incident_match_method", "revoke_security_incident_match_method"} {
-		for _, method := range []string{"purl", "purl_range", "cpe"} {
+		for _, method := range []string{"purl", "purl_range", "cpe", "cpe_range"} {
 			for _, code := range []string{"", "comparison_is_draft_preview", "comparison_not_completed", "comparison_scope_diagnostic", "comparison_incident_subset", "method_not_compared", "expectations_missing", "history_not_preserved", "catalog_changed", "lookup_index_missing", "already_approved", "reviewer_missing", "not_approved", "variant_markers_active", "unknown_future_error"} {
 				client := &matchingClient{result: &api.SecurityIncidentMatchResult{Approval: map[string]interface{}{"matchMethod": strings.ToUpper(method), "runId": "run"}}}
 				args := map[string]interface{}{"confirm": true, "match_method": method}
@@ -259,7 +309,7 @@ func TestMatchingTools_RejectsBadFilesMissingInputsAndPropagatesErrors(t *testin
 	}
 	for _, name := range []string{"run_security_incident_match_comparison", "preview_security_incident_draft_marker", "get_security_incident_match_comparison", "list_security_incident_match_comparisons", "get_security_incident_matching_approvals", "approve_security_incident_match_method", "revoke_security_incident_match_method"} {
 		client := &matchingClient{err: errors.New("GraphQL: permission denied")}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "run_id": "run", "incident_id": "incident", "organization_ids": []interface{}{"org"}, "match_method": "purl"}), name)
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "run_id": "run", "incident_id": "incident", "organization_ids": []interface{}{"org"}, "match_method": "cpe_range"}), name)
 		if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "GraphQL: permission denied") {
 			t.Fatalf("%s %#v %v", name, result, err)
 		}

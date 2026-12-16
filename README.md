@@ -417,6 +417,62 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 | `dry_run_security_incident_impact_scan` | Queue a dry-run impact scan for an incident; requires `confirm=true` |
 | `get_security_incident_dry_run_result` | Get latest dry-run impact scan results |
 
+#### Review a CPE version range
+
+CPE ranges are **preview-only** pending backend acceptance and named catalog review.
+Use an operator with manage permission and `confirm=true` for every mutation,
+including preview and comparison runs.
+
+1. Supply these marker fields to `add_security_incident_markers` in `markers`.
+   Use the returned normalized values and marker ID.
+
+   ```json
+   {
+     "marker_type": "component_identity",
+     "cpe": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+     "version_range": "vers:intdot/>=3.0.0|<3.0.16"
+   }
+   ```
+
+   Use a wildcard version with an intdot range. A later related CPE can supply the
+   installed version. Native deb/rpm/apk contexts, Go v prefixes, letter suffixes
+   and prereleases are unsupported. For exact CPE use a concrete version and omit
+   `version_range`. Debian PURL ranges still use `vers:deb/` on a versionless
+   `pkg:deb` PURL. Backend marker CSV uses `marker_type,cpe,version_range`.
+   MCP accepts CSV for comparison expectations only.
+
+2. Use `save_security_incident_rule_revision` to link the marker via `marker_ids`.
+   For this marker alone set `supported_match_methods` to `["cpe_range"]`.
+   With `conditions.distros` set to `["debian-12"]`, the example above and
+   `vers:intdot/3.0.0` are narrow. An open upper tail like `vers:intdot/>=3.0.0`
+   is always broad. Even a bounded range is broad if the current linked revision
+   lacks a release list or any alternative is unspecific, as in `["debian-12","debian"]`.
+   Distro matching still requires exact spelling.
+
+3. Run `preview_security_incident_draft_marker` with `incident_id`, `organization_ids`,
+   `cpe` and `version_range`. This unlinked preview takes no marker or revision ID.
+   A related candidate can be `unevaluable` with `broad_range_unreviewed` even for
+   a range that would be narrow on the linked revision. Inspect the completed run
+   with `get_security_incident_match_comparison` using `run_id`. For incident NDJSON
+   include `report_incident_id` and `include_report_content=true`. Samples are capped.
+   Reports can omit unchanged pairs and do not include nested evaluator evidence.
+
+4. Call `publish_security_incident_rule_revision` with the current `revision_id`
+   and explicit true attestations for `rule_evidence`, `marker_relevance`,
+   `match_methods` and `coverage_limits`. Only broad ranges require an additional
+   explicit `range_dry_run_reviewed=true` after reviewing the report. Missing review
+   returns `range_dry_run_review_missing`. Review edited broad revisions again.
+
+5. For an active or resolved incident, use `run_security_incident_match_comparison`
+   with `organization_ids` to compare the saved marker under published reviewed
+   rules. Inspect the results. Comparison cannot guarantee a match or authorize
+   finding creation. Draft, diagnostic and incident-subset runs cannot back approval.
+   Separate catalog approval requires a completed entitled full-catalog comparison
+   with reviewed expectations and preserved history. The tools
+   `approve_security_incident_match_method` and `revoke_security_incident_match_method`
+   take `match_method="cpe_range"` (GraphQL `CPE_RANGE`) independently of exact
+   `cpe`. Keep CPE ranges inactive until the pending reviews pass.
+
 ### Policies
 
 | Tool | Description |

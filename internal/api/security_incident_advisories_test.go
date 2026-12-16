@@ -90,7 +90,7 @@ func TestSecurityIncidentAdvisoryWrites_PropagatesGraphQLErrors(t *testing.T) {
 }
 
 func TestSecurityIncidentRuleRevision_PreservesIndicatorMethodsAndMismatch(t *testing.T) {
-	for _, methods := range [][]string{{"cpe"}, {"cpe", "purl"}, {"purl_range"}, {"purl_range", "purl", "cpe"}} {
+	for _, methods := range [][]string{{"cpe"}, {"cpe_range"}, {"cpe", "cpe_range"}, {"cpe", "purl"}, {"purl_range"}, {"purl_range", "purl", "cpe"}} {
 		payload, err := json.Marshal(map[string]interface{}{"saveSecurityIncidentRuleRevision": map[string]interface{}{"revision": map[string]interface{}{"supportedMatchMethods": methods}, "errors": []string{}}})
 		if err != nil {
 			t.Fatal(err)

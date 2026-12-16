@@ -53,7 +53,7 @@ func (s *Server) registerSecurityIncidentAdvisoryTools() {
 		advisoryToolSchema(ruleRevisionInputFields, []string{"advisory_id", "rule_key"}),
 	), s.handleSaveSecurityIncidentRuleRevision)
 	s.mcp.AddTool(mcp.NewToolWithRawSchema("publish_security_incident_rule_revision",
-		"Review and publish the latest rule draft using revision_id. Requires operator manage permission, an attributable reviewer, confirm=true and four explicit true attestations: rule_evidence, marker_relevance, match_methods and coverage_limits. A new or edited revision linking a broad range also requires a recorded dry-run review and range_dry_run_reviewed=true or returns range_dry_run_review_missing. For a broad range, run preview_security_incident_draft_marker and read its report before passing range_dry_run_reviewed: true. Broad means no distro release constraint or an interval with no upper bound, including * and exclusion-only ranges; release-scoped exact-only ranges are not broad. Publication returns the reviewed revision and coverageSummary. API review errors are returned in full. Reviewed withdrawals require evidence and coverage limits and omit the rule from coverage.",
+		"Review and publish the latest rule draft using revision_id. Requires operator manage permission, an attributable reviewer, confirm=true and four explicit true attestations: rule_evidence, marker_relevance, match_methods and coverage_limits. A new or edited revision linking a broad range also requires a recorded dry-run review and range_dry_run_reviewed=true or returns range_dry_run_review_missing. For a broad range, run preview_security_incident_draft_marker and read its report before passing range_dry_run_reviewed: true. For CPE ranges, only the revision being published counts. Every entry in its nonempty conditions.distros must identify a specific release and the range must be exact or upper-bounded to skip this extra review. An open upper tail is always broad. Debian ranges use the PURL distro qualifier. Review edited broad revisions again. Publication returns the reviewed revision and coverageSummary. API review errors are returned in full. Reviewed withdrawals require evidence and coverage limits and omit the rule from coverage.",
 		advisoryToolSchema(publishRevisionInputFields, []string{"revision_id", "rule_evidence", "marker_relevance", "match_methods", "coverage_limits"}),
 	), s.handlePublishSecurityIncidentRuleRevision)
 }
@@ -72,7 +72,7 @@ func advisoryToolSchema(fields map[string]string, required []string) json.RawMes
 		"exposure":                "vulnerable_code or indirect_dependency",
 		"confidence":              "confirmed, likely or investigating",
 		"recommendation_kind":     "remediation or investigation when supplying a recommendation",
-		"supported_match_methods": "Use purl_range, purl, cpe or their combinations. Publication requires these methods to equal those of the validated markers or returns match_methods_mismatch; use an empty array with marker_ids: [] to withdraw",
+		"supported_match_methods": "Use purl_range, purl, cpe, cpe_range or their combinations. Publication requires these methods to equal those of the validated markers or returns match_methods_mismatch; use an empty array with marker_ids: [] to withdraw",
 		"rule_key":                "1-64 ASCII letters, digits, dots, underscores or hyphens",
 	} {
 		if property, exists := properties[name].(map[string]interface{}); exists {
@@ -94,7 +94,7 @@ func advisoryToolSchema(fields map[string]string, required []string) json.RawMes
 		}, "required": []string{"kind", "artifact_purl", "digest", "reference"}}}
 	}
 	if _, ok := fields["revision_id"]; ok {
-		properties["range_dry_run_reviewed"] = map[string]interface{}{"type": "boolean", "description": "Optional range review attestation; a broad linked range requires a recorded dry-run review and true. Omission and false are passed separately to the API"}
+		properties["range_dry_run_reviewed"] = map[string]interface{}{"type": "boolean", "description": "Only pass true after explicit operator review of a broad range linked to this revision. Omission and false are passed separately to the API"}
 		for _, name := range []string{"rule_evidence", "marker_relevance", "match_methods", "coverage_limits"} {
 			properties[name] = map[string]interface{}{"type": "boolean", "description": "Explicit review attestation; must be true"}
 		}

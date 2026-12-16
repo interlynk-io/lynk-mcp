@@ -441,6 +441,24 @@ func TestGetSecurityIncidentFindings_MapsNestedComponentContext(t *testing.T) {
 	}
 }
 
+func TestGetSecurityIncidentFindings_PreservesMatchedCpe(t *testing.T) {
+	gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":{"id":"incident","findings":[
+		{
+			"matchMethod":"cpe",
+			"matchedFields":{"cpe":"cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*","rule_revision_ids":["revision"]},
+			"component":{"version":"display"}
+		}
+	]}}`}}
+	result, err := (&Client{gql: gql}).GetSecurityIncidentFindings(context.Background(), SecurityIncidentFindingsInput{IncidentID: "incident"})
+	if err != nil || len(result.Findings) != 1 {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+	want := map[string]interface{}{"cpe": "cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*", "rule_revision_ids": []interface{}{"revision"}}
+	if !strings.Contains(gql.queries[0], "matchedFields") || !reflect.DeepEqual(result.Findings[0].MatchedFields, want) {
+		t.Fatalf("findings=%#v", result.Findings)
+	}
+}
+
 func TestSuppressSecurityIncidentFinding_MapsInputsAndFinding(t *testing.T) {
 	gql := &fakeGraphQLExecutor{
 		pages: []string{
@@ -507,7 +525,13 @@ func TestAddSecurityIncidentMarkers_PreservesCpeValidationErrors(t *testing.T) {
 func TestAddSecurityIncidentMarkers_PreservesVersionRangeInput(t *testing.T) {
 	escaped := ` vers:deb/>=1%3A1|<1%3A2 `
 	empty := ""
-	inputs := []SecurityIncidentMarkerInput{{MarkerType: "component_identity", VersionRange: &escaped}, {MarkerType: "component_identity", VersionRange: &empty}, {MarkerType: "component_identity"}}
+	cpe, intdot := "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*", "vers:intdot/>=3.0.0|<3.0.16"
+	inputs := []SecurityIncidentMarkerInput{
+		{MarkerType: "component_identity", Cpe: &cpe, VersionRange: &intdot},
+		{MarkerType: "component_identity", VersionRange: &escaped},
+		{MarkerType: "component_identity", VersionRange: &empty},
+		{MarkerType: "component_identity"},
+	}
 	gql := &fakeGraphQLExecutor{pages: []string{`{"addSecurityIncidentMarkers":{"markers":[],"errors":[]}}`}}
 	if _, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", inputs); err != nil {
 		t.Fatal(err)
@@ -522,7 +546,12 @@ func TestAddSecurityIncidentMarkers_PreservesVersionRangeInput(t *testing.T) {
 	if err := json.Unmarshal(encoded, &variables); err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []map[string]interface{}{{"markerType": "component_identity", "versionRange": escaped}, {"markerType": "component_identity", "versionRange": ""}, {"markerType": "component_identity"}} {
+	for i, want := range []map[string]interface{}{
+		{"markerType": "component_identity", "cpe": cpe, "versionRange": intdot},
+		{"markerType": "component_identity", "versionRange": escaped},
+		{"markerType": "component_identity", "versionRange": ""},
+		{"markerType": "component_identity"},
+	} {
 		if !reflect.DeepEqual(variables.Markers[i], want) {
 			t.Fatalf("marker %d = %#v, want %#v", i, variables.Markers[i], want)
 		}
