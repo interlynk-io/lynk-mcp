@@ -402,7 +402,7 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 | Tool | Description |
 |------|-------------|
 | `list_security_incidents` | List supply-chain security incidents visible to the current organization |
-| `get_security_incident` | Get a supply-chain security incident, including markers and impact state |
+| `get_security_incident` | Get a supply-chain security incident, including markers, impact state and the organization’s investigation (NOT_APPLICABLE, OPEN or CLOSED) |
 | `create_security_incident` | Create a draft security incident; requires operator permissions and `confirm=true` |
 | `update_security_incident` | Update editable security incident fields; requires operator permissions and `confirm=true` |
 | `add_security_incident_markers` | Add markers to a security incident; requires `confirm=true` |
@@ -411,11 +411,16 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 | `resolve_security_incident` | Resolve an active security incident; requires `confirm=true` |
 | `archive_security_incident` | Archive a security incident; requires `confirm=true` |
 | `create_security_incident_update` | Add a timeline update to a security incident; requires operator permissions and `confirm=true` |
-| `get_security_incident_findings` | Get customer-facing findings for a security incident in the current organization |
+| `get_security_incident_creation_approval` | `incident_id`. Operator only. Inspect creation approval and pending revisions. Null means no approval. A revoked approval is historical. |
+| `approve_security_incident_creation` | `incident_id`, reviewed `dry_run_scan_id`, boolean `confirm=true`. Operator only. Approve vulnerability creation for eligible environments. May trigger backfill. Separate from method approval and publication attestation. Freeze rules, markers and methods from scan through approval or rerun and review again. Requires the latest completed scan, unexpired (default 24 hours from creation). Newer pending or failed scans alone do not invalidate it. |
+| `revoke_security_incident_creation` | `incident_id`, boolean `confirm=true`. Operator only. Revoke creation approval while retaining approval history. |
+| `get_security_incident_review_items` | Operators inspect raw evidence for `incident_id`. For `alias_redirect_blocked_by_ticket_context`, the customer unlinks the duplicate ticket, then the operator runs `rerun_security_incident_impact_scan`. Neither step is automatic. |
+| `close_security_incident_investigation` | Requires Manage Security Incidents, `incident_id`, `disposition` (`no_compromise_found`, `remediated` or `accepted_risk`), `evidence` and boolean `confirm=true`. Closure for this organization cannot be undone and leaves inventory exposure unchanged. |
+| `get_security_incident_findings` | Get current organization findings with the API’s `actionableReason` and nullable `actionableFinding`. A match alone does not establish actionability. |
 | `suppress_security_incident_finding` | Suppress a security incident finding; requires `confirm=true` and a reason |
 | `rerun_security_incident_impact_scan` | Queue impact scanning for an active or resolved incident; requires `confirm=true` |
 | `dry_run_security_incident_impact_scan` | Queue a dry-run impact scan for an incident; requires `confirm=true` |
-| `get_security_incident_dry_run_result` | Get latest dry-run impact scan results |
+| `get_security_incident_dry_run_result` | Review the latest scan and explicitly supply its exact `scanId` only if completed, even with zero matches. No scan returns null. Pending and failed scans have their own IDs. Rerun and reconfirm stale or expired reviews. |
 
 #### Review a CPE version range
 

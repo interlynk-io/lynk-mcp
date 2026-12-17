@@ -17,9 +17,14 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/interlynk-io/lynk-mcp/internal/api"
 	mcpg "github.com/mark3labs/mcp-go/mcp"
@@ -597,5 +602,309 @@ func TestHandleAddSecurityIncidentMarkers_ChecksVersionRangeType(t *testing.T) {
 				t.Fatalf("error=%q", got)
 			}
 		})
+	}
+}
+
+func TestSecurityIncident_ReviewAndCloseSchema(t *testing.T) {
+	server := NewServer(nil, nil)
+	for name, fields := range map[string][]string{
+		"get_security_incident_creation_approval": {"incident_id"},
+		"approve_security_incident_creation":      {"incident_id", "dry_run_scan_id", "confirm"},
+		"revoke_security_incident_creation":       {"incident_id", "confirm"},
+		"get_security_incident_review_items":      {"incident_id"},
+		"close_security_incident_investigation":   {"incident_id", "disposition", "evidence", "confirm"},
+	} {
+		schema := server.mcp.GetTool(name).Tool.InputSchema
+		if len(schema.Properties) != len(fields) {
+			t.Fatal(schema)
+		}
+		for _, field := range fields {
+			want := "string"
+			if field == "confirm" {
+				want = "boolean"
+			}
+			if !slices.Contains(schema.Required, field) || schema.Properties[field].(map[string]interface{})["type"] != want {
+				t.Fatal(schema)
+			}
+		}
+	}
+}
+
+type investigationClient struct {
+	lynkClient
+	calls int
+	input api.CloseSecurityIncidentInvestigationInput
+}
+
+func (c *investigationClient) CloseSecurityIncidentInvestigation(_ context.Context, input api.CloseSecurityIncidentInvestigationInput) (*api.CloseSecurityIncidentInvestigationResult, error) {
+	c.calls++
+	c.input = input
+	return &api.CloseSecurityIncidentInvestigationResult{Investigation: &api.SecurityIncidentInvestigation{Status: "CLOSED"}}, nil
+}
+
+func TestSecurityIncident_CloseRequiresConfirmation(t *testing.T) {
+	c := &investigationClient{}
+	s := &Server{client: c}
+	args := map[string]interface{}{"incident_id": "i", "disposition": "remediated", "evidence": " raw "}
+	for _, value := range []interface{}{nil, false, "true", true} {
+		if value != nil {
+			args["confirm"] = value
+		}
+		result, err := s.handleCloseSecurityIncidentInvestigation(context.Background(), advisoryRequest(args))
+		if err != nil || result.IsError != (value != true) || (value != true && c.calls != 0) {
+			t.Fatalf("confirm=%v calls=%d result=%v", value, c.calls, result)
+		}
+	}
+	if c.calls != 1 || c.input != (api.CloseSecurityIncidentInvestigationInput{IncidentID: "i", Disposition: "remediated", Evidence: " raw "}) {
+		t.Fatal(c)
+	}
+}
+
+func incidentResponse(t *testing.T, body string) *Server {
+	t.Helper()
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(mock.Close)
+	return &Server{client: api.NewClient(mock.URL, "lynk_test_mock", 2*time.Second)}
+}
+
+func TestSecurityIncident_ReviewItems(t *testing.T) {
+	const events = `[{"action":"ambiguous_identity"},{"action":"conflict"},{"id":"event","action":"alias_redirect_blocked_by_ticket_context","organization_id":"org","created_at":"time","evidence":{"raw":null,"tickets":[
+ {"role":"source","provider":"jira","issue_key":"A","issue_url":"a","sbom_id":"s1","finding_id":"f1"},
+ {"role":"survivor","provider":"jira","issue_key":"B","issue_url":"b","sbom_id":"s2","finding_id":"f2"},
+ {"role":"source","provider":"github","issue_key":"C","issue_url":"c","sbom_id":"s3","finding_id":"f3"}]}}]`
+	for _, items := range []string{"[]", events} {
+		want := `{"id":"i","findingReviewItems":` + items + `}`
+		s := incidentResponse(t, `{"data":{"securityIncident":`+want+`}}`)
+		result, err := s.handleGetSecurityIncidentReviewItems(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i"}))
+		if err != nil || result.IsError {
+			t.Fatal(result, err)
+		}
+		var actual, expected interface{}
+		if json.Unmarshal([]byte(result.Content[0].(mcpg.TextContent).Text), &actual) != nil || json.Unmarshal([]byte(want), &expected) != nil || !reflect.DeepEqual(actual, expected) {
+			t.Fatal(actual)
+		}
+	}
+	for body, message := range map[string]string{`{"data":{"securityIncident":null}}`: "not found", `{"errors":[{"message":"operator denied"}]}`: "operator denied"} {
+		result, err := incidentResponse(t, body).handleGetSecurityIncidentReviewItems(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i"}))
+		if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, message) {
+			t.Fatal(result, err)
+		}
+	}
+}
+
+func TestSecurityIncident_CloseResponses(t *testing.T) {
+	req := advisoryRequest(map[string]interface{}{"incident_id": "i", "disposition": "accepted_risk", "evidence": "proof", "confirm": true})
+	for _, message := range []string{"Not authorized", "Investigation already closed", "Investigation not applicable", "Disposition and evidence are required", "customer denied"} {
+		body := `{"data":{"closeSecurityIncidentInvestigation":{"investigation":null,"errors":["` + message + `","second"]}}}`
+		if message == "customer denied" {
+			body = `{"errors":[{"message":"customer denied"}]}`
+		} else {
+			message += "; second"
+		}
+		result, err := incidentResponse(t, body).handleCloseSecurityIncidentInvestigation(context.Background(), req)
+		if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, message) {
+			t.Fatal(result, err)
+		}
+	}
+	const closed = `{"status":"CLOSED","closedAt":"time","closedBy":"actor","disposition":"accepted_risk","evidence":"proof"}`
+	result, err := incidentResponse(t, `{"data":{"closeSecurityIncidentInvestigation":{"investigation":`+closed+`,"errors":[]}}}`).handleCloseSecurityIncidentInvestigation(context.Background(), req)
+	if err != nil || result.IsError {
+		t.Fatal(result, err)
+	}
+	var got json.RawMessage
+	if json.Unmarshal([]byte(result.Content[0].(mcpg.TextContent).Text), &got) != nil {
+		t.Fatal(result)
+	}
+	compact, _ := json.Marshal(got)
+	if string(compact) != closed {
+		t.Fatal(string(compact))
+	}
+}
+
+func TestSecurityIncident_DetailAndFindingOutput(t *testing.T) {
+	req := advisoryRequest(map[string]interface{}{"id": "i"})
+	for _, status := range []string{"", "NOT_APPLICABLE", "OPEN", "CLOSED"} {
+		state := "null"
+		if status != "" {
+			state = `{"status":"EXPOSED","investigation":{"status":"` + status + `","closedBy":null}}`
+		}
+		result, err := incidentResponse(t, `{"data":{"securityIncident":{"orgImpactState":`+state+`}}}`).handleGetSecurityIncident(context.Background(), req)
+		if err != nil || result.IsError {
+			t.Fatal(result, err)
+		}
+		text := result.Content[0].(mcpg.TextContent).Text
+		if status == "" {
+			if !strings.Contains(text, `"orgImpactState": null`) {
+				t.Fatal(text)
+			}
+		} else if !strings.Contains(text, `"status": "`+status+`"`) || !strings.Contains(text, `"closedBy": null`) || !strings.Contains(text, "EXPOSED") {
+			t.Fatal(text)
+		}
+	}
+	for _, reason := range []string{"CREATED", "COVERED_BY_EXISTING_FINDING", "CREATION_DISABLED", "EVIDENCE_ONLY", "AMBIGUOUS_IDENTITY"} {
+		link := "null"
+		if reason == "CREATED" || reason == "COVERED_BY_EXISTING_FINDING" {
+			link = `{"id":"linked"}`
+		}
+		body := `{"data":{"securityIncident":{"findings":[{"actionableReason":"` + reason + `","actionableFinding":` + link + `}]}}}`
+		result, err := incidentResponse(t, body).handleGetSecurityIncidentFindings(context.Background(), req)
+		if err != nil || result.IsError {
+			t.Fatal(result, err)
+		}
+		var output struct{ Findings []map[string]interface{} }
+		if json.Unmarshal([]byte(result.Content[0].(mcpg.TextContent).Text), &output) != nil || len(output.Findings) != 1 {
+			t.Fatal(result)
+		}
+		finding := output.Findings[0]
+		value, ok := finding["actionableFinding"]
+		encoded, _ := json.Marshal(value)
+		if !ok || string(encoded) != link || finding["actionableReason"] != reason {
+			t.Fatal(finding)
+		}
+	}
+	shared := formatSecurityIncident(&api.SecurityIncident{OrgImpactState: &api.OrganizationSecurityIncidentState{Investigation: &api.SecurityIncidentInvestigation{Status: "OPEN"}}})
+	suppressed := formatSecurityIncidentFinding(&api.SecurityIncidentFinding{ActionableReason: "CREATED"})
+	raw, _ := json.Marshal([]interface{}{shared, suppressed})
+	if strings.Contains(string(raw), "investigation") || strings.Contains(string(raw), "actionable") {
+		t.Fatal(string(raw))
+	}
+}
+
+func TestSecurityIncident_CreationConfirmation(t *testing.T) {
+	s := &Server{} // A client call would panic.
+	for _, call := range []func(context.Context, mcpg.CallToolRequest) (*mcpg.CallToolResult, error){s.handleApproveSecurityIncidentCreation, s.handleRevokeSecurityIncidentCreation} {
+		for _, v := range []interface{}{nil, false, "true"} {
+			args := map[string]interface{}{"incident_id": "i", "dry_run_scan_id": "s"}
+			if v != nil {
+				args["confirm"] = v
+			}
+			result, err := call(context.Background(), advisoryRequest(args))
+			if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "confirm") {
+				t.Fatal(result, err)
+			}
+		}
+	}
+	for _, args := range []map[string]interface{}{{"confirm": true, "incident_id": "i"}, {"confirm": true, "dry_run_scan_id": "s"}} {
+		result, err := s.handleApproveSecurityIncidentCreation(context.Background(), advisoryRequest(args))
+		if err != nil || !result.IsError {
+			t.Fatal(result, err)
+		}
+	}
+}
+
+func TestSecurityIncident_CreationApproval(t *testing.T) {
+	const active = `{"approvedAt":"2026-12-15T00:00:00Z","approvedBy":"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa","reviewerEmail":"ops@example.org","summary":{"findings":0,"organizations":0,"components":0},"ruleRevisionIds":[],"revokedAt":null,"pendingRevisionIds":[]}`
+	const revoked = `{"approvedAt":"2026-12-15T00:00:00Z","approvedBy":null,"reviewerEmail":null,"summary":null,"ruleRevisionIds":[],"revokedAt":"2026-12-16T00:00:00Z","pendingRevisionIds":["bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"]}`
+	for _, approval := range []string{"null", active, revoked} {
+		want := `{"id":"i","creationApproval":` + approval + `}`
+		s := incidentResponse(t, `{"data":{"securityIncident":`+want+`}}`)
+		result, err := s.handleGetSecurityIncidentCreationApproval(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i"}))
+		if err != nil || result.IsError {
+			t.Fatal(result, err)
+		}
+		var got, expected interface{}
+		if json.Unmarshal([]byte(result.Content[0].(mcpg.TextContent).Text), &got) != nil || json.Unmarshal([]byte(want), &expected) != nil || !reflect.DeepEqual(got, expected) {
+			t.Fatal(got)
+		}
+	}
+	for _, tc := range []struct{ field, inputType, approval string }{
+		{"approveSecurityIncidentCreation", "ApproveCreationInput", active}, {"revokeSecurityIncidentCreation", "RevokeCreationInput", revoked},
+	} {
+		args := map[string]interface{}{"incident_id": "i", "confirm": true}
+		input := map[string]interface{}{"incidentId": "i"}
+		if tc.field == "approveSecurityIncidentCreation" {
+			args["dry_run_scan_id"] = "reviewed"
+			input["dryRunScanId"] = "reviewed"
+		}
+		mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Query     string
+				Variables map[string]interface{}
+			}
+			if json.NewDecoder(r.Body).Decode(&req) != nil || !strings.Contains(req.Query, tc.field+"(input: $input)") || !strings.Contains(req.Query, "$input: "+tc.inputType+"!") || !reflect.DeepEqual(req.Variables, map[string]interface{}{"input": input}) {
+				t.Error(req)
+			}
+			io.WriteString(w, `{"data":{"`+tc.field+`":{"incident":{"id":"i","creationApproval":`+tc.approval+`},"errors":[]}}}`)
+		}))
+		t.Cleanup(mock.Close)
+		s := &Server{client: api.NewClient(mock.URL, "lynk_test_mock", 2*time.Second)}
+		call := s.handleApproveSecurityIncidentCreation
+		if tc.field == "revokeSecurityIncidentCreation" {
+			call = s.handleRevokeSecurityIncidentCreation
+		}
+		result, err := call(context.Background(), advisoryRequest(args))
+		if err != nil || result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "approvedAt") {
+			t.Fatal(result, err)
+		}
+	}
+}
+
+func TestSecurityIncident_CreationErrors(t *testing.T) {
+	req := advisoryRequest(map[string]interface{}{"incident_id": "i", "dry_run_scan_id": "s", "confirm": true})
+	for _, tc := range []struct{ op, body, message string }{
+		{"read", `{"data":{"securityIncident":null}}`, "not found"},
+		{"read", `{"errors":[{"message":"operator denied"}]}`, "operator denied"},
+		{"approve", `{"errors":[{"message":"permission denied"}]}`, "permission denied"},
+		{"approve", `{"data":{"approveSecurityIncidentCreation":{"incident":null,"errors":["Dry run is out of date; run it again"]}}}`, "Dry run is out of date; run it again"},
+		{"approve", `{"data":{"approveSecurityIncidentCreation":{"incident":null,"errors":["Dry run not found"]}}}`, "Dry run not found"},
+		{"revoke", `{"data":{"revokeSecurityIncidentCreation":{"incident":null,"errors":["Reviewer not found"]}}}`, "Reviewer not found"},
+		{"revoke", `{"data":{"revokeSecurityIncidentCreation":{"incident":null,"errors":["Incident not found"]}}}`, "Incident not found"},
+	} {
+		s := incidentResponse(t, tc.body)
+		call := s.handleGetSecurityIncidentCreationApproval
+		if tc.op == "approve" {
+			call = s.handleApproveSecurityIncidentCreation
+		} else if tc.op == "revoke" {
+			call = s.handleRevokeSecurityIncidentCreation
+		}
+		result, err := call(context.Background(), req)
+		if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, tc.message) {
+			t.Fatal(result, err)
+		}
+	}
+}
+
+func TestSecurityIncident_DryRunScanID(t *testing.T) {
+	for _, org := range []string{"", "org"} {
+		for _, tc := range []struct {
+			status string
+			id     interface{}
+		}{
+			{"no_scan_results", nil}, {"completed", "completed-id"}, {"failed", "failed-id"}, {"pending", "pending-id"},
+		} {
+			mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct{ Query string }
+				if json.NewDecoder(r.Body).Decode(&req) != nil || !strings.Contains(req.Query, "scanId") || strings.Contains(req.Query, "$orgId") != (org != "") {
+					t.Error(req)
+				}
+				scan := map[string]interface{}{"status": tc.status, "scanId": tc.id, "totalOrgsImpacted": 0, "orgResults": []interface{}{}, "inventoryScope": "DIAGNOSTIC", "diagnostic": true}
+				if tc.status == "completed" {
+					scan["completedAt"] = "2026-12-15T00:00:00Z"
+				}
+				json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]interface{}{"securityIncidentDryRunResult": scan}})
+			}))
+			t.Cleanup(mock.Close)
+			s := &Server{client: api.NewClient(mock.URL, "lynk_test_mock", 2*time.Second)}
+			result, err := s.handleGetSecurityIncidentDryRunResult(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i", "org_id": org}))
+			if err != nil || result.IsError {
+				t.Fatal(result, err)
+			}
+			var got map[string]interface{}
+			if err := json.Unmarshal([]byte(result.Content[0].(mcpg.TextContent).Text), &got); err != nil {
+				t.Fatal(err)
+			}
+			if id, ok := got["scanId"]; !ok || id != tc.id || got["status"] != tc.status || got["totalOrgsImpacted"] != float64(0) {
+				t.Fatal(got)
+			}
+		}
+	}
+}
+
+func TestSecurityIncident_CreationPayloadPreservesAllErrors(t *testing.T) {
+	result, err := formatIncidentCreationResult(&api.IncidentCreationResult{Errors: []string{"first", "second"}}, nil)
+	if err != nil || !result.IsError || result.Content[0].(mcpg.TextContent).Text != "first; second" {
+		t.Fatal(result, err)
 	}
 }

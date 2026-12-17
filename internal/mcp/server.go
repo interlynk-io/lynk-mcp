@@ -50,6 +50,11 @@ type lynkClient interface {
 	BulkUpdateComponentVex(ctx context.Context, input api.BulkUpdateComponentVexInput) (*api.BulkUpdateComponentVexResult, error)
 	ListComponentVulns(ctx context.Context, input api.ListComponentVulnsInput) (*api.ComponentVulnsResult, error)
 	ListSecurityIncidents(ctx context.Context, input api.ListSecurityIncidentsInput) ([]api.SecurityIncident, error)
+	GetSecurityIncidentCreationApproval(ctx context.Context, id string) (*api.SecurityIncidentCreationApproval, error)
+	ApproveSecurityIncidentCreation(ctx context.Context, incidentID, scanID string) (*api.IncidentCreationResult, error)
+	RevokeSecurityIncidentCreation(ctx context.Context, incidentID string) (*api.IncidentCreationResult, error)
+	GetSecurityIncidentReviewItems(ctx context.Context, id string) (*api.SecurityIncidentReviewItems, error)
+	CloseSecurityIncidentInvestigation(ctx context.Context, input api.CloseSecurityIncidentInvestigationInput) (*api.CloseSecurityIncidentInvestigationResult, error)
 	GetSecurityIncident(ctx context.Context, id string) (*api.SecurityIncident, error)
 	CreateSecurityIncident(ctx context.Context, input api.CreateSecurityIncidentInput) (*api.CreateSecurityIncidentResult, error)
 	UpdateSecurityIncident(ctx context.Context, input api.UpdateSecurityIncidentInput) (*api.SecurityIncidentMutationResult, error)
@@ -533,6 +538,37 @@ func (s *Server) registerTools() {
 		mcp.WithBoolean("customer_visible", mcp.Description("Whether this update is visible to customers")),
 	), s.handleCreateSecurityIncidentUpdate)
 
+	s.mcp.AddTool(mcp.NewTool("get_security_incident_creation_approval",
+		mcp.WithDescription("Operator only. Inspect creation approval and pending revisions. Null means no approval. A revoked approval is historical."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+	), s.handleGetSecurityIncidentCreationApproval)
+
+	s.mcp.AddTool(mcp.NewTool("approve_security_incident_creation",
+		mcp.WithDescription("Operator only. Approve vulnerability creation for eligible environments. May trigger backfill. Separate from method approval and publication attestation. Freeze rules, markers and methods from scan through approval or rerun and review again. Requires the latest completed scan, unexpired (default 24 hours from creation). Newer pending or failed scans alone do not invalidate it."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+		mcp.WithString("dry_run_scan_id", mcp.Required(), mcp.Description("Exact scanId explicitly reviewed from a completed get_security_incident_dry_run_result. Never select automatically.")),
+		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Explicitly confirm this operation")),
+	), s.handleApproveSecurityIncidentCreation)
+
+	s.mcp.AddTool(mcp.NewTool("revoke_security_incident_creation",
+		mcp.WithDescription("Operator only. Revoke creation approval while retaining approval history."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Explicitly confirm this operation")),
+	), s.handleRevokeSecurityIncidentCreation)
+
+	s.mcp.AddTool(mcp.NewTool("get_security_incident_review_items",
+		mcp.WithDescription("Operator only. Inspect review events and raw evidence. For alias_redirect_blocked_by_ticket_context, the customer unlinks the duplicate ticket, then the operator runs rerun_security_incident_impact_scan. This read changes no tickets or merges."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+	), s.handleGetSecurityIncidentReviewItems)
+
+	s.mcp.AddTool(mcp.NewTool("close_security_incident_investigation",
+		mcp.WithDescription("Close the current organization's compromise investigation independently of inventory exposure. Closure cannot be undone. Requires Manage Security Incidents and confirm=true."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+		mcp.WithString("disposition", mcp.Required(), mcp.Description("no_compromise_found, remediated or accepted_risk")),
+		mcp.WithString("evidence", mcp.Required(), mcp.Description("Evidence supporting closure")),
+		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Explicit confirmation of irreversible closure")),
+	), s.handleCloseSecurityIncidentInvestigation)
+
 	s.mcp.AddTool(mcp.NewTool("get_security_incident_findings",
 		mcp.WithDescription("Get customer-facing findings for a security incident in the current organization"),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The UUID of the security incident")),
@@ -559,7 +595,7 @@ func (s *Server) registerTools() {
 	), s.handleDryRunSecurityIncidentImpactScan)
 
 	s.mcp.AddTool(mcp.NewTool("get_security_incident_dry_run_result",
-		mcp.WithDescription("Get the latest dry-run impact scan result. Operator-only. Poll no more than once every 2 seconds after queueing a dry run. Without org_id returns org summaries; with org_id returns paginated findings."),
+		mcp.WithDescription("Get the latest scan and its own scanId (null without a scan). Only review completed results for creation approval. Pending and failed IDs cannot be approved. Operator-only. Poll no more than once every 2 seconds after queueing a dry run. Without org_id returns org summaries; with org_id returns paginated findings."),
 		mcp.WithString("incident_id", mcp.Required(), mcp.Description("The UUID of the security incident")),
 		mcp.WithString("org_id", mcp.Description("Organization UUID to fetch detailed dry-run findings for")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of findings to return when org_id is provided (default: 50, max: 100)")),

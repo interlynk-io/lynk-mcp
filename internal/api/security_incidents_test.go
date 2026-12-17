@@ -20,6 +20,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/interlynk-io/lynk-mcp/internal/graphql"
 )
 
 func TestAddSecurityIncidentMarkers_PreservesVersionRangeErrors(t *testing.T) {
@@ -614,5 +616,43 @@ func TestSecurityIncidentMarkers_MapsNullableVersionRangeAndEvaluability(t *test
 				}
 			}
 		}
+	}
+}
+
+func TestSecurityIncident_ReviewAndClosureDocuments(t *testing.T) {
+	gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":null}`, `{"closeSecurityIncidentInvestigation":{"errors":["Not authorized","second"],"investigation":null}}`}}
+	c := &Client{gql: gql}
+	review, err := c.GetSecurityIncidentReviewItems(context.Background(), "i")
+	if err != nil || review != nil {
+		t.Fatalf("review=%v err=%v", review, err)
+	}
+	closed, err := c.CloseSecurityIncidentInvestigation(context.Background(), CloseSecurityIncidentInvestigationInput{IncidentID: "i", Disposition: "accepted_risk", Evidence: " raw "})
+	if err != nil || closed.Investigation != nil || !reflect.DeepEqual(closed.Errors, []string{"Not authorized", "second"}) {
+		t.Fatalf("close=%v err=%v", closed, err)
+	}
+	want := []map[string]interface{}{{"id": "i"}, {"incidentId": "i", "disposition": "accepted_risk", "evidence": " raw "}}
+	if !reflect.DeepEqual(gql.requests, want) {
+		t.Fatal(gql.requests)
+	}
+	for i, doc := range []string{
+		`query SecurityIncidentReviewItems($id: Uuid!) { securityIncident(id: $id) { id findingReviewItems } }`,
+		`mutation CloseSecurityIncidentInvestigation($incidentId: Uuid!, $disposition: String!, $evidence: String!) {
+ closeSecurityIncidentInvestigation(input: { incidentId: $incidentId, disposition: $disposition, evidence: $evidence }) {
+ errors investigation { status closedAt closedBy disposition evidence } } }`,
+	} {
+		if !reflect.DeepEqual(strings.Fields(gql.queries[i]), strings.Fields(doc)) {
+			t.Fatal(gql.queries[i])
+		}
+	}
+}
+
+func TestSecurityIncident_IsolatesSelections(t *testing.T) {
+	for _, doc := range []string{graphql.SecurityIncidentsQuery, graphql.SecurityIncidentCreateMutation, graphql.SecurityIncidentUpdateMutation, graphql.SecurityIncidentPublishMutation, graphql.SecurityIncidentSuppressFindingMutation, graphql.SecurityIncidentQuery, graphql.SecurityIncidentFindingsQuery} {
+		if strings.Contains(doc, "findingReviewItems") || strings.Contains(doc, "investigation") != (doc == graphql.SecurityIncidentQuery) || strings.Contains(doc, "actionableReason") != (doc == graphql.SecurityIncidentFindingsQuery) || strings.Contains(doc, "actionableFinding") != (doc == graphql.SecurityIncidentFindingsQuery) {
+			t.Fatal(doc)
+		}
+	}
+	if !strings.Contains(graphql.SecurityIncidentQuery, "orgImpactState { investigation { status closedAt closedBy disposition evidence } }") || !strings.Contains(graphql.SecurityIncidentFindingsQuery, "actionableFinding { id }") {
+		t.Fatal("missing detail fields")
 	}
 }

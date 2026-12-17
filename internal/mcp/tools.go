@@ -1445,7 +1445,13 @@ func (s *Server) handleGetSecurityIncident(ctx context.Context, request mcp.Call
 		return newToolResultError("Security incident not found"), nil
 	}
 
-	return formatResult(formatSecurityIncident(incident))
+	detail := formatSecurityIncident(incident)
+	if incident.OrgImpactState == nil {
+		detail["orgImpactState"] = nil
+	} else {
+		detail["orgImpactState"].(map[string]interface{})["investigation"] = incident.OrgImpactState.Investigation
+	}
+	return formatResult(detail)
 }
 
 func (s *Server) handleCreateSecurityIncident(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1668,6 +1674,106 @@ func (s *Server) handleCreateSecurityIncidentUpdate(ctx context.Context, request
 	}
 
 	return formatResult(formatSecurityIncidentUpdate(result.Update))
+}
+
+func (s *Server) handleGetSecurityIncidentCreationApproval(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	id, _ := toolArguments(request)["incident_id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return newToolResultError("Missing required parameter: incident_id"), nil
+	}
+	result, err := s.client.GetSecurityIncidentCreationApproval(ctx, id)
+	if err != nil {
+		return newToolResultError(fmt.Sprintf("Failed to get security incident creation approval: %v", err)), nil
+	}
+	if result == nil {
+		return newToolResultError("Security incident not found"), nil
+	}
+	return formatResult(result)
+}
+
+func (s *Server) handleApproveSecurityIncidentCreation(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := toolArguments(request)
+	if !confirmed(args) {
+		return newToolResultError("Missing required confirmation: confirm must be true for approve_security_incident_creation"), nil
+	}
+	id, _ := args["incident_id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return newToolResultError("Missing required parameter: incident_id"), nil
+	}
+	scanID, _ := args["dry_run_scan_id"].(string)
+	if strings.TrimSpace(scanID) == "" {
+		return newToolResultError("Missing required parameter: dry_run_scan_id"), nil
+	}
+	return formatIncidentCreationResult(s.client.ApproveSecurityIncidentCreation(ctx, id, scanID))
+}
+
+func (s *Server) handleRevokeSecurityIncidentCreation(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := toolArguments(request)
+	if !confirmed(args) {
+		return newToolResultError("Missing required confirmation: confirm must be true for revoke_security_incident_creation"), nil
+	}
+	id, _ := args["incident_id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return newToolResultError("Missing required parameter: incident_id"), nil
+	}
+	return formatIncidentCreationResult(s.client.RevokeSecurityIncidentCreation(ctx, id))
+}
+
+func formatIncidentCreationResult(result *api.IncidentCreationResult, err error) (*mcp.CallToolResult, error) {
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	if len(result.Errors) > 0 {
+		return newToolResultError(strings.Join(result.Errors, "; ")), nil
+	}
+	if result.Incident == nil {
+		return newToolResultError("API returned no incident"), nil
+	}
+	return formatResult(result.Incident)
+}
+
+func (s *Server) handleGetSecurityIncidentReviewItems(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	id, _ := toolArguments(request)["incident_id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return newToolResultError("Missing required parameter: incident_id"), nil
+	}
+	result, err := s.client.GetSecurityIncidentReviewItems(ctx, id)
+	if err != nil {
+		return newToolResultError(fmt.Sprintf("Failed to get security incident review items: %v", err)), nil
+	}
+	if result == nil {
+		return newToolResultError("Security incident not found"), nil
+	}
+	return formatResult(result)
+}
+
+func (s *Server) handleCloseSecurityIncidentInvestigation(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := toolArguments(request)
+	if !confirmed(args) {
+		return newToolResultError("Missing required confirmation: confirm must be true for close_security_incident_investigation"), nil
+	}
+	for _, name := range []string{"incident_id", "disposition", "evidence"} {
+		value, _ := args[name].(string)
+		if strings.TrimSpace(value) == "" {
+			return newToolResultError("Missing required parameter: " + name), nil
+		}
+	}
+	result, err := s.client.CloseSecurityIncidentInvestigation(ctx, api.CloseSecurityIncidentInvestigationInput{
+		IncidentID:  args["incident_id"].(string),
+		Disposition: args["disposition"].(string),
+		Evidence:    args["evidence"].(string),
+	})
+	const prefix = "Failed to close security incident investigation: "
+	if err != nil {
+		return newToolResultError(prefix + err.Error()), nil
+	}
+	if len(result.Errors) > 0 {
+		return newToolResultError(prefix + strings.Join(result.Errors, "; ")), nil
+	}
+	if result.Investigation == nil {
+		return newToolResultError(prefix + "API returned no investigation"), nil
+	}
+	return formatResult(result.Investigation)
 }
 
 func (s *Server) handleGetSecurityIncidentFindings(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -3229,6 +3335,8 @@ func formatSecurityIncidentFindingsResult(result *api.SecurityIncidentFindingsRe
 	findings := make([]map[string]interface{}, len(result.Findings))
 	for i := range result.Findings {
 		findings[i] = formatSecurityIncidentFinding(&result.Findings[i])
+		findings[i]["actionableReason"] = result.Findings[i].ActionableReason
+		findings[i]["actionableFinding"] = result.Findings[i].ActionableFinding
 	}
 
 	return map[string]interface{}{
@@ -3327,6 +3435,7 @@ func formatSecurityIncidentDryRunResult(result *api.SecurityIncidentDryRunResult
 		"status":            result.Status,
 		"error":             result.Error,
 		"completedAt":       result.CompletedAt,
+		"scanId":            result.ScanID,
 		"totalOrgsImpacted": result.TotalOrgsImpacted,
 		"orgResults":        orgResults,
 	}

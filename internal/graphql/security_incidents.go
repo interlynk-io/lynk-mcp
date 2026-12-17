@@ -194,7 +194,49 @@ const securityIncidentFindingFields = `
 	}
 `
 
+const investigationFields = "status closedAt closedBy disposition evidence"
+
 const (
+	securityIncidentCreationFields = `
+		id
+		creationApproval { approvedAt approvedBy reviewerEmail ruleRevisionIds summary revokedAt pendingRevisionIds }
+	`
+	SecurityIncidentCreationApprovalQuery = `
+		query SecurityIncidentCreationApproval($id: Uuid!) {
+			securityIncident(id: $id) { ` + securityIncidentCreationFields + ` }
+		}
+	`
+	ApproveSecurityIncidentCreationMutation = `
+		mutation ApproveSecurityIncidentCreation($input: ApproveCreationInput!) {
+			approveSecurityIncidentCreation(input: $input) {
+				incident { ` + securityIncidentCreationFields + ` }
+				errors
+			}
+		}
+	`
+	RevokeSecurityIncidentCreationMutation = `
+		mutation RevokeSecurityIncidentCreation($input: RevokeCreationInput!) {
+			revokeSecurityIncidentCreation(input: $input) {
+				incident { ` + securityIncidentCreationFields + ` }
+				errors
+			}
+		}
+	`
+	SecurityIncidentReviewItemsQuery = `
+		query SecurityIncidentReviewItems($id: Uuid!) {
+			securityIncident(id: $id) { id findingReviewItems }
+		}
+	`
+
+	CloseSecurityIncidentInvestigationMutation = `
+		mutation CloseSecurityIncidentInvestigation($incidentId: Uuid!, $disposition: String!, $evidence: String!) {
+			closeSecurityIncidentInvestigation(input: { incidentId: $incidentId, disposition: $disposition, evidence: $evidence }) {
+				errors
+				investigation { ` + investigationFields + ` }
+			}
+		}
+	`
+
 	// SecurityIncidentsQuery lists security incidents visible to the current organization.
 	SecurityIncidentsQuery = `
 		query SecurityIncidents($status: [String!]) {
@@ -209,6 +251,7 @@ const (
 		query SecurityIncident($id: Uuid!) {
 			securityIncident(id: $id) {
 				` + securityIncidentFields + `
+				orgImpactState { investigation { ` + investigationFields + ` } }
 				creationGate
 				coverageSummary { ` + securityIncidentCoverageFields + ` }
 				advisories { ` + securityIncidentAdvisoryFields + ` }
@@ -227,6 +270,8 @@ const (
 				severity
 				findings(statuses: $statuses) {
 					` + securityIncidentFindingFields + `
+					actionableReason
+					actionableFinding { id }
 				}
 			}
 		}
@@ -418,6 +463,7 @@ const (
 	SecurityIncidentDryRunResultQuery = `
 		query SecurityIncidentDryRunResult($incidentId: Uuid!) {
 			securityIncidentDryRunResult(incidentId: $incidentId) {
+				scanId
  inventoryScope diagnostic
 				status
 				error
@@ -438,6 +484,7 @@ const (
 	SecurityIncidentDryRunOrgResultQuery = `
 		query SecurityIncidentDryRunOrgResult($incidentId: Uuid!, $orgId: Uuid!, $first: Int, $after: String) {
 			securityIncidentDryRunResult(incidentId: $incidentId) {
+				scanId
  inventoryScope diagnostic
 				status
 				error
