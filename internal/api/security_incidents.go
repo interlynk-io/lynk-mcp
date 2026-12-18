@@ -16,6 +16,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/interlynk-io/lynk-mcp/internal/graphql"
@@ -23,6 +24,9 @@ import (
 
 // SecurityIncident represents a supply-chain security incident.
 type SecurityIncident struct {
+	CoverageSummary    []map[string]interface{}
+	Advisories         []map[string]interface{}
+	CreationGate       map[string]interface{}
 	ID                 string
 	Title              string
 	Slug               string
@@ -43,19 +47,27 @@ type SecurityIncident struct {
 
 // SecurityIncidentMarker represents an incident indicator or affected component identity.
 type SecurityIncidentMarker struct {
-	ID               string
-	MarkerType       string
-	Purl             string
-	ComponentName    string
-	ComponentVersion string
-	GithubURL        string
-	Active           bool
-	AddedAt          time.Time
-	WithdrawnAt      *time.Time
+	VersionRange        *string
+	ArtifactIdentifier  *string
+	RuleRefs            interface{}
+	AdvisoryIdentifiers []string
+	Evaluable           bool
+	NotEvaluableReason  *string
+	ID                  string
+	MarkerType          string
+	Purl                string
+	Cpe                 *string
+	ComponentName       string
+	ComponentVersion    string
+	GithubURL           string
+	Active              bool
+	AddedAt             time.Time
+	WithdrawnAt         *time.Time
 }
 
 // OrganizationSecurityIncidentState contains the current organization's impact rollup.
 type OrganizationSecurityIncidentState struct {
+	Investigation           *SecurityIncidentInvestigation
 	Status                  string
 	Severity                string
 	ImpactedProjectsCount   int
@@ -91,13 +103,23 @@ type UpdateSecurityIncidentInput struct {
 	SourceURLs         *string
 }
 
+// SecurityIncidentRuleRefInput links a marker to an existing incident rule.
+type SecurityIncidentRuleRefInput struct {
+	AdvisoryStableIdentifier string `json:"advisoryStableIdentifier"`
+	RuleKey                  string `json:"ruleKey"`
+}
+
 // SecurityIncidentMarkerInput contains fields for creating a marker.
 type SecurityIncidentMarkerInput struct {
-	MarkerType       string `json:"markerType"`
-	Purl             string `json:"purl,omitempty"`
-	ComponentName    string `json:"componentName,omitempty"`
-	ComponentVersion string `json:"componentVersion,omitempty"`
-	GithubURL        string `json:"githubUrl,omitempty"`
+	VersionRange       *string                        `json:"versionRange,omitempty"`
+	ArtifactIdentifier *string                        `json:"artifactIdentifier,omitempty"`
+	RuleRefs           []SecurityIncidentRuleRefInput `json:"ruleRefs,omitempty"`
+	MarkerType         string                         `json:"markerType"`
+	Cpe                *string                        `json:"cpe,omitempty"`
+	Purl               string                         `json:"purl,omitempty"`
+	ComponentName      string                         `json:"componentName,omitempty"`
+	ComponentVersion   string                         `json:"componentVersion,omitempty"`
+	GithubURL          string                         `json:"githubUrl,omitempty"`
 }
 
 // CreateSecurityIncidentUpdateInput contains fields for adding an incident timeline update.
@@ -162,6 +184,9 @@ type CreateSecurityIncidentUpdateResult struct {
 
 // SecurityIncidentFinding represents a customer-facing incident finding.
 type SecurityIncidentFinding struct {
+	ActionableReason  string
+	ActionableFinding *ActionableFinding
+
 	ID              string
 	Status          string
 	MatchMethod     string
@@ -236,6 +261,9 @@ type SecurityIncidentDryRunResultInput struct {
 
 // SecurityIncidentDryRunResult contains dry-run scan status and optional org findings.
 type SecurityIncidentDryRunResult struct {
+	ScanID            *string `json:"scanId"`
+	InventoryScope    string
+	Diagnostic        bool
 	Status            string
 	Error             string
 	CompletedAt       *time.Time
@@ -285,6 +313,9 @@ type SecurityIncidentDryRunFinding struct {
 }
 
 type securityIncidentGraphQL struct {
+	CoverageSummary    []map[string]interface{}        `json:"coverageSummary"`
+	Advisories         []map[string]interface{}        `json:"advisories"`
+	CreationGate       map[string]interface{}          `json:"creationGate"`
 	ID                 string                          `json:"id"`
 	Title              string                          `json:"title"`
 	Slug               string                          `json:"slug"`
@@ -301,6 +332,8 @@ type securityIncidentGraphQL struct {
 	UpdatedAt          time.Time                       `json:"updatedAt"`
 	Markers            []securityIncidentMarkerGraphQL `json:"markers"`
 	OrgImpactState     *struct {
+		Investigation *SecurityIncidentInvestigation `json:"investigation"`
+
 		Status                  string     `json:"status"`
 		Severity                string     `json:"severity"`
 		ImpactedProjectsCount   int        `json:"impactedProjectsCount"`
@@ -312,15 +345,22 @@ type securityIncidentGraphQL struct {
 }
 
 type securityIncidentMarkerGraphQL struct {
-	ID               string     `json:"id"`
-	MarkerType       string     `json:"markerType"`
-	Purl             string     `json:"purl"`
-	ComponentName    string     `json:"componentName"`
-	ComponentVersion string     `json:"componentVersion"`
-	GithubURL        string     `json:"githubUrl"`
-	Active           bool       `json:"active"`
-	AddedAt          time.Time  `json:"addedAt"`
-	WithdrawnAt      *time.Time `json:"withdrawnAt"`
+	VersionRange        *string     `json:"versionRange"`
+	ArtifactIdentifier  *string     `json:"artifactIdentifier"`
+	RuleRefs            interface{} `json:"ruleRefs"`
+	AdvisoryIdentifiers []string    `json:"advisoryIdentifiers"`
+	Evaluable           bool        `json:"evaluable"`
+	NotEvaluableReason  *string     `json:"notEvaluableReason"`
+	ID                  string      `json:"id"`
+	MarkerType          string      `json:"markerType"`
+	Cpe                 *string     `json:"cpe"`
+	Purl                string      `json:"purl"`
+	ComponentName       string      `json:"componentName"`
+	ComponentVersion    string      `json:"componentVersion"`
+	GithubURL           string      `json:"githubUrl"`
+	Active              bool        `json:"active"`
+	AddedAt             time.Time   `json:"addedAt"`
+	WithdrawnAt         *time.Time  `json:"withdrawnAt"`
 }
 
 type securityIncidentUpdateGraphQL struct {
@@ -331,6 +371,9 @@ type securityIncidentUpdateGraphQL struct {
 }
 
 type securityIncidentFindingGraphQL struct {
+	ActionableReason  string             `json:"actionableReason"`
+	ActionableFinding *ActionableFinding `json:"actionableFinding"`
+
 	ID              string                 `json:"id"`
 	Status          string                 `json:"status"`
 	MatchMethod     string                 `json:"matchMethod"`
@@ -388,6 +431,111 @@ func (c *Client) ListSecurityIncidents(ctx context.Context, input ListSecurityIn
 		incidents[i] = mapSecurityIncident(incident)
 	}
 	return incidents, nil
+}
+
+type ActionableFinding struct {
+	ID string `json:"id"`
+}
+
+type IncidentCreationApproval struct {
+	ApprovedAt         string          `json:"approvedAt"`
+	ApprovedBy         *string         `json:"approvedBy"`
+	ReviewerEmail      *string         `json:"reviewerEmail"`
+	RuleRevisionIDs    []string        `json:"ruleRevisionIds"`
+	Summary            json.RawMessage `json:"summary"`
+	RevokedAt          *string         `json:"revokedAt"`
+	PendingRevisionIDs []string        `json:"pendingRevisionIds"`
+}
+
+type SecurityIncidentCreationApproval struct {
+	ID               string                    `json:"id"`
+	CreationApproval *IncidentCreationApproval `json:"creationApproval"`
+}
+
+type IncidentCreationResult struct {
+	Incident *SecurityIncidentCreationApproval `json:"incident"`
+	Errors   []string                          `json:"errors"`
+}
+
+func (c *Client) ApproveSecurityIncidentCreation(ctx context.Context, incidentID, scanID string) (*IncidentCreationResult, error) {
+	var result struct {
+		Payload IncidentCreationResult `json:"approveSecurityIncidentCreation"`
+	}
+	input := map[string]string{"incidentId": incidentID, "dryRunScanId": scanID}
+	if err := c.gql.Execute(ctx, graphql.ApproveSecurityIncidentCreationMutation, map[string]interface{}{"input": input}, &result); err != nil {
+		return nil, err
+	}
+	return &result.Payload, nil
+}
+
+func (c *Client) RevokeSecurityIncidentCreation(ctx context.Context, incidentID string) (*IncidentCreationResult, error) {
+	var result struct {
+		Payload IncidentCreationResult `json:"revokeSecurityIncidentCreation"`
+	}
+	input := map[string]string{"incidentId": incidentID}
+	if err := c.gql.Execute(ctx, graphql.RevokeSecurityIncidentCreationMutation, map[string]interface{}{"input": input}, &result); err != nil {
+		return nil, err
+	}
+	return &result.Payload, nil
+}
+
+type SecurityIncidentReviewItems struct {
+	ID                 string            `json:"id"`
+	FindingReviewItems []json.RawMessage `json:"findingReviewItems"`
+}
+
+type SecurityIncidentInvestigation struct {
+	Status      string  `json:"status"`
+	ClosedAt    *string `json:"closedAt"`
+	ClosedBy    *string `json:"closedBy"`
+	Disposition *string `json:"disposition"`
+	Evidence    *string `json:"evidence"`
+}
+
+type CloseSecurityIncidentInvestigationInput struct {
+	IncidentID  string
+	Disposition string
+	Evidence    string
+}
+
+type CloseSecurityIncidentInvestigationResult struct {
+	Errors        []string                       `json:"errors"`
+	Investigation *SecurityIncidentInvestigation `json:"investigation"`
+}
+
+func (c *Client) GetSecurityIncidentCreationApproval(ctx context.Context, id string) (*SecurityIncidentCreationApproval, error) {
+	var result struct {
+		SecurityIncident *SecurityIncidentCreationApproval `json:"securityIncident"`
+	}
+	if err := c.gql.Execute(ctx, graphql.SecurityIncidentCreationApprovalQuery, map[string]interface{}{"id": id}, &result); err != nil {
+		return nil, err
+	}
+	return result.SecurityIncident, nil
+}
+
+func (c *Client) GetSecurityIncidentReviewItems(ctx context.Context, id string) (*SecurityIncidentReviewItems, error) {
+	var result struct {
+		SecurityIncident *SecurityIncidentReviewItems `json:"securityIncident"`
+	}
+	if err := c.gql.Execute(ctx, graphql.SecurityIncidentReviewItemsQuery, map[string]interface{}{"id": id}, &result); err != nil {
+		return nil, err
+	}
+	return result.SecurityIncident, nil
+}
+
+func (c *Client) CloseSecurityIncidentInvestigation(ctx context.Context, input CloseSecurityIncidentInvestigationInput) (*CloseSecurityIncidentInvestigationResult, error) {
+	var result struct {
+		Close CloseSecurityIncidentInvestigationResult `json:"closeSecurityIncidentInvestigation"`
+	}
+	vars := map[string]interface{}{
+		"incidentId":  input.IncidentID,
+		"disposition": input.Disposition,
+		"evidence":    input.Evidence,
+	}
+	if err := c.gql.Execute(ctx, graphql.CloseSecurityIncidentInvestigationMutation, vars, &result); err != nil {
+		return nil, err
+	}
+	return &result.Close, nil
 }
 
 // GetSecurityIncident fetches a single incident by ID.
@@ -684,6 +832,9 @@ func (c *Client) securityIncidentMutationWithVars(ctx context.Context, query, fi
 }
 
 type dryRunResultGraphQL struct {
+	ScanID            *string                  `json:"scanId"`
+	InventoryScope    string                   `json:"inventoryScope"`
+	Diagnostic        bool                     `json:"diagnostic"`
 	Status            string                   `json:"status"`
 	Error             string                   `json:"error"`
 	CompletedAt       *time.Time               `json:"completedAt"`
@@ -741,6 +892,7 @@ func mapSecurityIncident(input securityIncidentGraphQL) SecurityIncident {
 	var orgImpactState *OrganizationSecurityIncidentState
 	if input.OrgImpactState != nil {
 		orgImpactState = &OrganizationSecurityIncidentState{
+			Investigation:           input.OrgImpactState.Investigation,
 			Status:                  input.OrgImpactState.Status,
 			Severity:                input.OrgImpactState.Severity,
 			ImpactedProjectsCount:   input.OrgImpactState.ImpactedProjectsCount,
@@ -752,6 +904,9 @@ func mapSecurityIncident(input securityIncidentGraphQL) SecurityIncident {
 	}
 
 	return SecurityIncident{
+		CoverageSummary:    input.CoverageSummary,
+		Advisories:         input.Advisories,
+		CreationGate:       input.CreationGate,
 		ID:                 input.ID,
 		Title:              input.Title,
 		Slug:               input.Slug,
@@ -775,15 +930,22 @@ func mapSecurityIncidentMarkers(input []securityIncidentMarkerGraphQL) []Securit
 	markers := make([]SecurityIncidentMarker, len(input))
 	for i, marker := range input {
 		markers[i] = SecurityIncidentMarker{
-			ID:               marker.ID,
-			MarkerType:       marker.MarkerType,
-			Purl:             marker.Purl,
-			ComponentName:    marker.ComponentName,
-			ComponentVersion: marker.ComponentVersion,
-			GithubURL:        marker.GithubURL,
-			Active:           marker.Active,
-			AddedAt:          marker.AddedAt,
-			WithdrawnAt:      marker.WithdrawnAt,
+			VersionRange:        marker.VersionRange,
+			ArtifactIdentifier:  marker.ArtifactIdentifier,
+			RuleRefs:            marker.RuleRefs,
+			AdvisoryIdentifiers: marker.AdvisoryIdentifiers,
+			Evaluable:           marker.Evaluable,
+			NotEvaluableReason:  marker.NotEvaluableReason,
+			ID:                  marker.ID,
+			MarkerType:          marker.MarkerType,
+			Purl:                marker.Purl,
+			Cpe:                 marker.Cpe,
+			ComponentName:       marker.ComponentName,
+			ComponentVersion:    marker.ComponentVersion,
+			GithubURL:           marker.GithubURL,
+			Active:              marker.Active,
+			AddedAt:             marker.AddedAt,
+			WithdrawnAt:         marker.WithdrawnAt,
 		}
 	}
 	return markers
@@ -800,6 +962,9 @@ func mapSecurityIncidentUpdate(input securityIncidentUpdateGraphQL) SecurityInci
 
 func mapSecurityIncidentFinding(input securityIncidentFindingGraphQL) SecurityIncidentFinding {
 	finding := SecurityIncidentFinding{
+		ActionableReason:  input.ActionableReason,
+		ActionableFinding: input.ActionableFinding,
+
 		ID:              input.ID,
 		Status:          input.Status,
 		MatchMethod:     input.MatchMethod,
@@ -900,6 +1065,9 @@ func mapSecurityIncidentDryRunResult(input dryRunResultGraphQL) SecurityIncident
 	}
 
 	return SecurityIncidentDryRunResult{
+		ScanID:            input.ScanID,
+		InventoryScope:    input.InventoryScope,
+		Diagnostic:        input.Diagnostic,
 		Status:            input.Status,
 		Error:             input.Error,
 		CompletedAt:       input.CompletedAt,
@@ -917,4 +1085,36 @@ func mapSecurityIncidentDryRunOrgResult(input dryRunOrgResultGraphQL) SecurityIn
 		ImpactedProjectsCount:   input.ImpactedProjectsCount,
 		ImpactedVersionsCount:   input.ImpactedVersionsCount,
 	}
+}
+
+// SecurityIncidentAdvisoryResult preserves typed GraphQL fields and opaque JSON values.
+type SecurityIncidentAdvisoryResult struct {
+	Advisory        map[string]interface{}   `json:"advisory"`
+	Revision        map[string]interface{}   `json:"revision"`
+	CoverageSummary []map[string]interface{} `json:"coverageSummary"`
+	Errors          []string                 `json:"errors"`
+}
+
+// SaveSecurityIncidentAdvisory preserves omission and explicit null in the Relay input.
+func (c *Client) SaveSecurityIncidentAdvisory(ctx context.Context, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
+	return c.securityIncidentAdvisoryMutation(ctx, graphql.SecurityIncidentSaveAdvisoryMutation, "saveSecurityIncidentAdvisory", input)
+}
+
+// SaveSecurityIncidentRuleRevision saves rule content without local validation.
+func (c *Client) SaveSecurityIncidentRuleRevision(ctx context.Context, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
+	return c.securityIncidentAdvisoryMutation(ctx, graphql.SecurityIncidentSaveRuleRevisionMutation, "saveSecurityIncidentRuleRevision", input)
+}
+
+// PublishSecurityIncidentRuleRevision submits review attestations to the API.
+func (c *Client) PublishSecurityIncidentRuleRevision(ctx context.Context, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
+	return c.securityIncidentAdvisoryMutation(ctx, graphql.SecurityIncidentPublishRuleRevisionMutation, "publishSecurityIncidentRuleRevision", input)
+}
+
+func (c *Client) securityIncidentAdvisoryMutation(ctx context.Context, query, field string, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
+	var response map[string]SecurityIncidentAdvisoryResult
+	if err := c.gql.Execute(ctx, query, map[string]interface{}{"input": input}, &response); err != nil {
+		return nil, err
+	}
+	result := response[field]
+	return &result, nil
 }
