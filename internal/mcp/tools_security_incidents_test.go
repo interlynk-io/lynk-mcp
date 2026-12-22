@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -27,8 +28,142 @@ import (
 	"time"
 
 	"github.com/interlynk-io/lynk-mcp/internal/api"
+	"github.com/interlynk-io/lynk-mcp/internal/graphql"
 	mcpg "github.com/mark3labs/mcp-go/mcp"
 )
+
+type incidentRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f incidentRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestSecurityIncidentTools_FirstSeenSchema(t *testing.T) {
+	server := NewServer(nil, nil)
+	for _, name := range []string{"create_security_incident", "update_security_incident"} {
+		t.Run(name, func(t *testing.T) {
+			schema := server.mcp.GetTool(name).Tool.InputSchema
+			property, ok := schema.Properties["first_seen_at"].(map[string]interface{})
+			if !ok || property["type"] != "string" || slices.Contains(schema.Required, "first_seen_at") {
+				t.Fatalf("want optional first_seen_at string, got %#v", schema)
+			}
+			description, _ := property["description"].(string)
+			for _, want := range []string{"RFC 3339", "YYYY-MM-DD", "midnight UTC"} {
+				if !strings.Contains(description, want) {
+					t.Errorf("description %q should mention %q", description, want)
+				}
+			}
+		})
+	}
+}
+
+func TestSecurityIncidentTools_FirstSeenVariables(t *testing.T) {
+	const draftOnlyError = "First seen at can only be changed on draft incidents"
+	for _, operation := range []struct {
+		tool     string
+		mutation string
+		args     map[string]interface{}
+		vars     map[string]interface{}
+	}{
+		{"create_security_incident", "createSecurityIncident", map[string]interface{}{"title": "Incident", "severity": "high"}, map[string]interface{}{"title": "Incident", "severity": "high"}},
+		{"update_security_incident", "updateSecurityIncident", map[string]interface{}{"id": "incident"}, map[string]interface{}{"id": "incident"}},
+	} {
+		t.Run(operation.tool, func(t *testing.T) {
+			type testCase struct {
+				name   string
+				input  interface{}
+				want   string
+				errMsg string
+			}
+			cases := []testCase{
+				{name: "date_time", input: "2026-12-20T10:30:45.125+05:30", want: "2026-12-20T10:30:45.125+05:30"},
+				{name: "date", input: "2026-12-20", want: "2026-12-20T00:00:00Z"},
+				{name: "omitted"},
+				{name: "bad_date", input: "2026-02-30", errMsg: "first_seen_at"},
+				{name: "empty", input: "", errMsg: "first_seen_at"},
+				{name: "non_string", input: 42, errMsg: "first_seen_at"},
+			}
+			if operation.mutation == "updateSecurityIncident" {
+				cases = append(cases, testCase{
+					name:   "api_error",
+					input:  "2026-12-20",
+					want:   "2026-12-20T00:00:00Z",
+					errMsg: "Failed to update security incident: " + draftOnlyError,
+				})
+			}
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					args, vars := maps.Clone(operation.args), maps.Clone(operation.vars)
+					args["confirm"] = true
+					if tc.input != nil {
+						args["first_seen_at"] = tc.input
+					}
+					if tc.want == "" && operation.mutation == "updateSecurityIncident" {
+						args["summary"], vars["summary"] = "Edited", "Edited"
+					}
+					if tc.want != "" {
+						vars["firstSeenAt"] = tc.want
+					}
+
+					var requests []graphql.Request
+					transport := http.DefaultTransport
+					t.Cleanup(func() { http.DefaultTransport = transport })
+					http.DefaultTransport = incidentRoundTripper(func(req *http.Request) (*http.Response, error) {
+						var request graphql.Request
+						if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
+							return nil, err
+						}
+						requests = append(requests, request)
+						payload := `{"securityIncident":{"id":"incident"},"errors":[]}`
+						if tc.name == "api_error" {
+							payload = `{"securityIncident":null,"errors":["` + draftOnlyError + `"]}`
+						}
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Body:       io.NopCloser(strings.NewReader(`{"data":{"` + operation.mutation + `":` + payload + `}}`)),
+						}, nil
+					})
+
+					server := NewServer(api.NewClient("http://example.invalid", "", time.Second), nil)
+					result, err := server.mcp.GetTool(operation.tool).Handler(context.Background(), advisoryRequest(args))
+					if err != nil || result == nil {
+						t.Fatalf("result=%#v err=%v", result, err)
+					}
+					if tc.errMsg != "" {
+						if !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, tc.errMsg) {
+							t.Errorf("want tool error containing %q, got %#v", tc.errMsg, result)
+						}
+						if tc.want == "" {
+							if len(requests) != 0 {
+								t.Errorf("invalid input sent %d API requests", len(requests))
+							}
+							return
+						}
+					} else if result.IsError {
+						t.Errorf("unexpected tool error: %v", result.Content)
+					}
+					if len(requests) != 1 {
+						t.Fatalf("want one API request, got %d", len(requests))
+					}
+					request := requests[0]
+					if !reflect.DeepEqual(request.Variables, vars) {
+						t.Errorf("variables=%#v, want %#v", request.Variables, vars)
+					}
+					if tc.want != "" {
+						for _, want := range []string{"$firstSeenAt: ISO8601DateTime", "firstSeenAt: $firstSeenAt"} {
+							if !strings.Contains(request.Query, want) {
+								t.Errorf("mutation should contain %q", want)
+							}
+						}
+					} else if operation.mutation == "updateSecurityIncident" && strings.Contains(request.Query, "firstSeenAt: $firstSeenAt") {
+						t.Error("omitted update should work with a schema without the firstSeenAt input")
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestHandleAddSecurityIncidentMarkers_PreservesVersionRangeErrors(t *testing.T) {
 	message := `Version range version_range_unparseable. Leading = in constraint "=1"; write exact versions without =. Example: vers:deb/>=1.0|<2.0.`

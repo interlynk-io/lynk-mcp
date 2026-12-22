@@ -465,6 +465,7 @@ func (s *Server) registerTools() {
 		mcp.WithString("summary", mcp.Description("Incident summary")),
 		mcp.WithString("recommended_actions", mcp.Description("Markdown recommended actions")),
 		mcp.WithString("source_urls", mcp.Description("Markdown source URLs")),
+		mcp.WithString("first_seen_at", mcp.Description("First seen as an RFC 3339 (ISO 8601) date-time or YYYY-MM-DD at midnight UTC. Omit to use the server default.")),
 	), s.handleCreateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("update_security_incident",
@@ -477,6 +478,7 @@ func (s *Server) registerTools() {
 		mcp.WithString("summary", mcp.Description("Incident summary")),
 		mcp.WithString("recommended_actions", mcp.Description("Markdown recommended actions")),
 		mcp.WithString("source_urls", mcp.Description("Markdown source URLs")),
+		mcp.WithString("first_seen_at", mcp.Description("First seen as an RFC 3339 (ISO 8601) date-time or YYYY-MM-DD at midnight UTC. Omit to leave it unchanged.")),
 	), s.handleUpdateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("add_security_incident_markers",

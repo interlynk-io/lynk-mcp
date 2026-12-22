@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/interlynk-io/lynk-mcp/internal/api"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -1469,6 +1470,24 @@ func (s *Server) handleCreateSecurityIncident(ctx context.Context, request mcp.C
 		return newToolResultError("Missing required parameter: severity"), nil
 	}
 
+	var firstSeenAt *string
+	if value, supplied := args["first_seen_at"]; supplied {
+		date, ok := value.(string)
+		if !ok {
+			return newToolResultError("Invalid first_seen_at: expected an RFC 3339 date-time or YYYY-MM-DD"), nil
+		}
+		layout := time.RFC3339
+		if len(date) == len(time.DateOnly) {
+			layout = time.DateOnly
+		}
+		parsed, err := time.Parse(layout, date)
+		if err != nil {
+			return newToolResultError("Invalid first_seen_at: expected an RFC 3339 date-time or YYYY-MM-DD"), nil
+		}
+		formatted := parsed.Format(time.RFC3339Nano)
+		firstSeenAt = &formatted
+	}
+
 	result, err := s.client.CreateSecurityIncident(ctx, api.CreateSecurityIncidentInput{
 		Title:              title,
 		Severity:           severity,
@@ -1476,6 +1495,7 @@ func (s *Server) handleCreateSecurityIncident(ctx context.Context, request mcp.C
 		Summary:            getStringPtrParam(args, "summary"),
 		RecommendedActions: getStringPtrParam(args, "recommended_actions"),
 		SourceURLs:         getStringPtrParam(args, "source_urls"),
+		FirstSeenAt:        firstSeenAt,
 	})
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to create security incident: %v", err)), nil
@@ -1500,8 +1520,26 @@ func (s *Server) handleUpdateSecurityIncident(ctx context.Context, request mcp.C
 	if !ok || id == "" {
 		return newToolResultError("Missing required parameter: id"), nil
 	}
-	if !hasAnyParam(args, "title", "severity", "confidence", "summary", "recommended_actions", "source_urls") {
+	if !hasAnyParam(args, "title", "severity", "confidence", "summary", "recommended_actions", "source_urls", "first_seen_at") {
 		return newToolResultError("At least one editable field must be provided"), nil
+	}
+
+	var firstSeenAt *string
+	if value, supplied := args["first_seen_at"]; supplied {
+		date, ok := value.(string)
+		if !ok {
+			return newToolResultError("Invalid first_seen_at: expected an RFC 3339 date-time or YYYY-MM-DD"), nil
+		}
+		layout := time.RFC3339
+		if len(date) == len(time.DateOnly) {
+			layout = time.DateOnly
+		}
+		parsed, err := time.Parse(layout, date)
+		if err != nil {
+			return newToolResultError("Invalid first_seen_at: expected an RFC 3339 date-time or YYYY-MM-DD"), nil
+		}
+		formatted := parsed.Format(time.RFC3339Nano)
+		firstSeenAt = &formatted
 	}
 
 	result, err := s.client.UpdateSecurityIncident(ctx, api.UpdateSecurityIncidentInput{
@@ -1512,6 +1550,7 @@ func (s *Server) handleUpdateSecurityIncident(ctx context.Context, request mcp.C
 		Summary:            getStringPtrParam(args, "summary"),
 		RecommendedActions: getStringPtrParam(args, "recommended_actions"),
 		SourceURLs:         getStringPtrParam(args, "source_urls"),
+		FirstSeenAt:        firstSeenAt,
 	})
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to update security incident: %v", err)), nil

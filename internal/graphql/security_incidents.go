@@ -279,14 +279,35 @@ const (
 
 	// SecurityIncidentCreateMutation creates a draft security incident.
 	SecurityIncidentCreateMutation = `
-		mutation CreateSecurityIncident($title: String!, $severity: String!, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String) {
+		mutation CreateSecurityIncident($title: String!, $severity: String!, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String, $firstSeenAt: ISO8601DateTime) {
 			createSecurityIncident(input: {
 				title: $title,
 				severity: $severity,
 				confidence: $confidence,
 				summary: $summary,
 				recommendedActions: $recommendedActions,
-				sourceUrls: $sourceUrls
+				sourceUrls: $sourceUrls,
+				firstSeenAt: $firstSeenAt
+			}) {
+				securityIncident {
+					` + securityIncidentFields + `
+				}
+				errors
+			}
+		}
+	`
+
+	securityIncidentUpdateVariables = `$id: Uuid!, $title: String, $severity: String, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String`
+	securityIncidentUpdateInput     = `) {
+			updateSecurityIncident(input: {
+				id: $id,
+				title: $title,
+				severity: $severity,
+				confidence: $confidence,
+				summary: $summary,
+				recommendedActions: $recommendedActions,
+				sourceUrls: $sourceUrls`
+	securityIncidentUpdatePayload = `
 			}) {
 				securityIncident {
 					` + securityIncidentFields + `
@@ -297,24 +318,11 @@ const (
 	`
 
 	// SecurityIncidentUpdateMutation updates editable incident fields.
-	SecurityIncidentUpdateMutation = `
-		mutation UpdateSecurityIncident($id: Uuid!, $title: String, $severity: String, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String) {
-			updateSecurityIncident(input: {
-				id: $id,
-				title: $title,
-				severity: $severity,
-				confidence: $confidence,
-				summary: $summary,
-				recommendedActions: $recommendedActions,
-				sourceUrls: $sourceUrls
-			}) {
-				securityIncident {
-					` + securityIncidentFields + `
-				}
-				errors
-			}
-		}
-	`
+	SecurityIncidentUpdateMutation = `mutation UpdateSecurityIncident(` + securityIncidentUpdateVariables + securityIncidentUpdateInput + securityIncidentUpdatePayload
+
+	// SecurityIncidentUpdateFirstSeenMutation includes the optional first-seen field.
+	SecurityIncidentUpdateFirstSeenMutation = `mutation UpdateSecurityIncident(` + securityIncidentUpdateVariables + `, $firstSeenAt: ISO8601DateTime` + securityIncidentUpdateInput + `,
+				firstSeenAt: $firstSeenAt` + securityIncidentUpdatePayload
 
 	// SecurityIncidentAddMarkersMutation adds markers to an incident.
 	SecurityIncidentAddMarkersMutation = `

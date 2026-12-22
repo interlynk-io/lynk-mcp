@@ -90,6 +90,7 @@ type CreateSecurityIncidentInput struct {
 	Summary            *string
 	RecommendedActions *string
 	SourceURLs         *string
+	FirstSeenAt        *string
 }
 
 // UpdateSecurityIncidentInput contains editable incident fields.
@@ -101,6 +102,7 @@ type UpdateSecurityIncidentInput struct {
 	Summary            *string
 	RecommendedActions *string
 	SourceURLs         *string
+	FirstSeenAt        *string
 }
 
 // SecurityIncidentRuleRefInput links a marker to an existing incident rule.
@@ -564,6 +566,7 @@ func (c *Client) CreateSecurityIncident(ctx context.Context, input CreateSecurit
 	addStringVar(vars, "summary", input.Summary)
 	addStringVar(vars, "recommendedActions", input.RecommendedActions)
 	addStringVar(vars, "sourceUrls", input.SourceURLs)
+	addStringVar(vars, "firstSeenAt", input.FirstSeenAt)
 
 	var result struct {
 		CreateSecurityIncident struct {
@@ -595,7 +598,13 @@ func (c *Client) UpdateSecurityIncident(ctx context.Context, input UpdateSecurit
 	addStringVar(vars, "recommendedActions", input.RecommendedActions)
 	addStringVar(vars, "sourceUrls", input.SourceURLs)
 
-	return c.securityIncidentMutationWithVars(ctx, graphql.SecurityIncidentUpdateMutation, "updateSecurityIncident", vars)
+	query := graphql.SecurityIncidentUpdateMutation
+	// The API validates input fields even when the corresponding variable is omitted.
+	if input.FirstSeenAt != nil {
+		query = graphql.SecurityIncidentUpdateFirstSeenMutation
+		addStringVar(vars, "firstSeenAt", input.FirstSeenAt)
+	}
+	return c.securityIncidentMutationWithVars(ctx, query, "updateSecurityIncident", vars)
 }
 
 // GetSecurityIncidentFindings fetches customer-facing findings for the current organization.
