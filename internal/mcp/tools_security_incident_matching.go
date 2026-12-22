@@ -44,7 +44,7 @@ func (s *Server) registerSecurityIncidentMatchingTools() {
 				"incident_id": map[string]interface{}{"type": "string"}, "marker_id": map[string]interface{}{"type": "string"}, "purl": map[string]interface{}{"type": "string"}, "component_id": map[string]interface{}{"type": "string"}, "sbom_id": map[string]interface{}{"type": "string"}, "expected": map[string]interface{}{"type": "string", "enum": []string{"matched", "not_matched"}},
 			}, "required": []string{"incident_id", "expected"}, "description": "Exactly one of marker_id/purl and exactly one of component_id/sbom_id"}}}},
 		}, []string{"organization_ids"}, true},
-		{"preview_security_incident_draft_marker", "Preview unsaved marker fields for any incident status. Saves no marker; results are Draft preview and never approvable. Invalid drafts fail the run with authoring codes in error. For CPE ranges use wildcard version * with an intdot version_range. Drafts have no marker or revision ID. Related candidates can return unevaluable with broad_range_unreviewed. Read the report before attesting a broad range, then publish the linked revision and compare the saved marker.", map[string]interface{}{
+		{"preview_security_incident_draft_marker", "Preview unsaved marker fields for any incident status in a comparison run. Read the run and its report with get_security_incident_match_comparison using the returned run_id. Find draft previews in list_security_incident_match_comparisons with kind: draft_preview. Saves no marker; results are Draft preview and never approvable. Invalid drafts fail the run with authoring codes in error. For CPE ranges use wildcard version * with an intdot version_range. Drafts have no marker or revision ID. Related candidates can return unevaluable with broad_range_unreviewed. Read the report before attesting a broad range, then publish the linked revision and compare the saved marker.", map[string]interface{}{
 			"incident_id": map[string]interface{}{"type": "string"}, "organization_ids": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "minItems": 1, "maxItems": 20}, "inventory_scope": map[string]interface{}{"type": "string", "enum": []string{"entitled", "diagnostic"}, "default": "entitled"},
 			"purl": map[string]interface{}{"type": "string"}, "cpe": map[string]interface{}{"type": "string"}, "version_range": map[string]interface{}{"type": "string"}, "component_name": map[string]interface{}{"type": "string"}, "component_version": map[string]interface{}{"type": "string"},
 		}, []string{"incident_id", "organization_ids"}, true},
@@ -178,6 +178,9 @@ func (s *Server) handleSecurityIncidentMatching(ctx context.Context, request mcp
 		if name == "preview_security_incident_draft_marker" {
 			output["label"] = "Draft preview"
 			output["approvable"] = false
+			if result.RunID != nil {
+				output["scanBehavior"] = fmt.Sprintf("Read the preview with get_security_incident_match_comparison using run_id %q.", *result.RunID)
+			}
 		}
 		return formatResult(output)
 	}

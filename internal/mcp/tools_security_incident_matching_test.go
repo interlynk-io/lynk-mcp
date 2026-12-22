@@ -145,6 +145,36 @@ func TestRunMatchComparison_MapsListCSVJSONAndOmissions(t *testing.T) {
 	}
 }
 
+func TestDraftPreview_DescriptionNamesComparisonTools(t *testing.T) {
+	tool := NewServer(nil, nil).mcp.GetTool("preview_security_incident_draft_marker")
+	if tool == nil {
+		t.Fatal("draft preview tool is missing")
+	}
+	for _, want := range []string{"comparison run", "get_security_incident_match_comparison using the returned run_id", "list_security_incident_match_comparisons with kind: draft_preview"} {
+		if !strings.Contains(tool.Tool.Description, want) {
+			t.Errorf("description is missing %q: %s", want, tool.Tool.Description)
+		}
+	}
+}
+
+func TestDraftPreview_PendingResponseNamesComparisonReader(t *testing.T) {
+	runID, status := "preview-run-123", "pending"
+	client := &matchingClient{result: &api.SecurityIncidentMatchResult{RunID: &runID, Status: &status}}
+	args := map[string]interface{}{"confirm": true, "incident_id": "incident", "organization_ids": []interface{}{"org"}}
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "preview_security_incident_draft_marker")
+	if err != nil || result.IsError {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+	output := toolResultMap(t, result)
+	if output["run_id"] != runID || output["status"] != status {
+		t.Fatalf("unexpected response: %#v", output)
+	}
+	const want = `Read the preview with get_security_incident_match_comparison using run_id "preview-run-123".`
+	if got := output["scanBehavior"]; got != want {
+		t.Errorf("scanBehavior = %v, want %q", got, want)
+	}
+}
+
 func TestDraftPreview_MapsOnlySuppliedFields(t *testing.T) {
 	for _, full := range []bool{false, true} {
 		run := "run"
