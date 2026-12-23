@@ -272,6 +272,7 @@ const (
 					` + securityIncidentFindingFields + `
 					actionableReason
 					actionableFinding { id }
+					actionableFindings { id }
 				}
 			}
 		}

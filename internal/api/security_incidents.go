@@ -186,8 +186,9 @@ type CreateSecurityIncidentUpdateResult struct {
 
 // SecurityIncidentFinding represents a customer-facing incident finding.
 type SecurityIncidentFinding struct {
-	ActionableReason  string
-	ActionableFinding *ActionableFinding
+	ActionableReason   string
+	ActionableFinding  *ActionableFinding
+	ActionableFindings []ActionableFinding
 
 	ID              string
 	Status          string
@@ -373,8 +374,9 @@ type securityIncidentUpdateGraphQL struct {
 }
 
 type securityIncidentFindingGraphQL struct {
-	ActionableReason  string             `json:"actionableReason"`
-	ActionableFinding *ActionableFinding `json:"actionableFinding"`
+	ActionableReason   string              `json:"actionableReason"`
+	ActionableFinding  *ActionableFinding  `json:"actionableFinding"`
+	ActionableFindings []ActionableFinding `json:"actionableFindings"`
 
 	ID              string                 `json:"id"`
 	Status          string                 `json:"status"`
@@ -971,8 +973,9 @@ func mapSecurityIncidentUpdate(input securityIncidentUpdateGraphQL) SecurityInci
 
 func mapSecurityIncidentFinding(input securityIncidentFindingGraphQL) SecurityIncidentFinding {
 	finding := SecurityIncidentFinding{
-		ActionableReason:  input.ActionableReason,
-		ActionableFinding: input.ActionableFinding,
+		ActionableReason:   input.ActionableReason,
+		ActionableFinding:  input.ActionableFinding,
+		ActionableFindings: input.ActionableFindings,
 
 		ID:              input.ID,
 		Status:          input.Status,

@@ -648,11 +648,16 @@ func TestSecurityIncident_ReviewAndClosureDocuments(t *testing.T) {
 
 func TestSecurityIncident_IsolatesSelections(t *testing.T) {
 	for _, doc := range []string{graphql.SecurityIncidentsQuery, graphql.SecurityIncidentCreateMutation, graphql.SecurityIncidentUpdateMutation, graphql.SecurityIncidentPublishMutation, graphql.SecurityIncidentSuppressFindingMutation, graphql.SecurityIncidentQuery, graphql.SecurityIncidentFindingsQuery} {
-		if strings.Contains(doc, "findingReviewItems") || strings.Contains(doc, "investigation") != (doc == graphql.SecurityIncidentQuery) || strings.Contains(doc, "actionableReason") != (doc == graphql.SecurityIncidentFindingsQuery) || strings.Contains(doc, "actionableFinding") != (doc == graphql.SecurityIncidentFindingsQuery) {
+		if strings.Contains(doc, "findingReviewItems") || strings.Contains(doc, "investigation") != (doc == graphql.SecurityIncidentQuery) {
 			t.Fatal(doc)
 		}
+		for _, field := range []string{"actionableReason", "actionableFinding { id }", "actionableFindings { id }"} {
+			if strings.Contains(doc, field) != (doc == graphql.SecurityIncidentFindingsQuery) {
+				t.Fatalf("unexpected selection for %q in query %s", field, doc)
+			}
+		}
 	}
-	if !strings.Contains(graphql.SecurityIncidentQuery, "orgImpactState { investigation { status closedAt closedBy disposition evidence } }") || !strings.Contains(graphql.SecurityIncidentFindingsQuery, "actionableFinding { id }") {
+	if !strings.Contains(graphql.SecurityIncidentQuery, "orgImpactState { investigation { status closedAt closedBy disposition evidence } }") {
 		t.Fatal("missing detail fields")
 	}
 }

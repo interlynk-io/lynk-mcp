@@ -224,7 +224,7 @@ func TestSecurityIncidentTools_DescribesVersionRangeContract(t *testing.T) {
 			t.Errorf("missing range help %q", text)
 		}
 	}
-	for _, text := range []string{"ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped", "Range, CPE and exact-PURL matching changes have no live impact until their method is approved and the live switch has shipped", "Distro-only and case-only PURL variants stay rejected until exact PURL is approved", "evaluable is marker validity in published rule context", "not evidence of artifact applicability or completed dry-run review"} {
+	for _, text := range []string{"live and dry-run scans evaluate CPE and range markers only after their match method is approved", "Approving a match method switches live matching for that method and queues rescans", "Until exact PURL matching is approved, the API rejects a second active marker in the same incident that differs only by distro or by case on case-sensitive package types", "evaluable is marker validity in published rule context", "not evidence of artifact applicability or completed dry-run review"} {
 		if !strings.Contains(tool.Description, text) {
 			t.Errorf("missing tool help %q", text)
 		}
@@ -313,7 +313,7 @@ func TestHandleAddSecurityIncidentMarkers_QualifiesCpeScanBehavior(t *testing.T)
 	if err != nil || result.IsError {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
-	want := "If the incident is active or resolved, the API queues impact scanning for the added markers. Use preview_security_incident_draft_marker for CPE and range previews; ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped."
+	want := "If the incident is active or resolved, the API queues impact scanning for the added markers. Use preview_security_incident_draft_marker for CPE and range previews; live and dry-run scans evaluate CPE and range markers only after their match method is approved."
 	if got := toolResultMap(t, result)["scanBehavior"]; got != want {
 		t.Fatalf("scanBehavior=%q, want %q", got, want)
 	}
@@ -369,7 +369,7 @@ func TestSecurityIncidentTools_DescribesCpeContract(t *testing.T) {
 			t.Errorf("missing help %q", text)
 		}
 	}
-	for _, text := range []string{"operator manage permission", "confirm=true", "preview_security_incident_draft_marker", "ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped"} {
+	for _, text := range []string{"operator manage permission", "confirm=true", "preview_security_incident_draft_marker", "live and dry-run scans evaluate CPE and range markers only after their match method is approved"} {
 		if !strings.Contains(tool.Description, text) {
 			t.Errorf("missing tool help %q", text)
 		}
@@ -878,12 +878,19 @@ func TestSecurityIncident_DetailAndFindingOutput(t *testing.T) {
 			t.Fatal(text)
 		}
 	}
-	for _, reason := range []string{"CREATED", "COVERED_BY_EXISTING_FINDING", "CREATION_DISABLED", "EVIDENCE_ONLY", "AMBIGUOUS_IDENTITY"} {
-		link := "null"
-		if reason == "CREATED" || reason == "COVERED_BY_EXISTING_FINDING" {
-			link = `{"id":"linked"}`
-		}
-		body := `{"data":{"securityIncident":{"findings":[{"actionableReason":"` + reason + `","actionableFinding":` + link + `}]}}}`
+	for _, tc := range []struct {
+		reason string
+		link   string
+		links  string
+	}{
+		{"CREATED", `{"id":"linked"}`, `[{"id":"linked"}]`},
+		{"COVERED_BY_EXISTING_FINDING", `{"id":"linked"}`, `[{"id":"linked"}]`},
+		{"COVERED_BY_EXISTING_FINDING", "null", `[{"id":"linked-first"},{"id":"linked-second"}]`},
+		{"CREATION_DISABLED", "null", "[]"},
+		{"EVIDENCE_ONLY", "null", "[]"},
+		{"AMBIGUOUS_IDENTITY", "null", "[]"},
+	} {
+		body := `{"data":{"securityIncident":{"findings":[{"actionableReason":"` + tc.reason + `","actionableFinding":` + tc.link + `,"actionableFindings":` + tc.links + `}]}}}`
 		result, err := incidentResponse(t, body).handleGetSecurityIncidentFindings(context.Background(), req)
 		if err != nil || result.IsError {
 			t.Fatal(result, err)
@@ -895,7 +902,8 @@ func TestSecurityIncident_DetailAndFindingOutput(t *testing.T) {
 		finding := output.Findings[0]
 		value, ok := finding["actionableFinding"]
 		encoded, _ := json.Marshal(value)
-		if !ok || string(encoded) != link || finding["actionableReason"] != reason {
+		encodedList, _ := json.Marshal(finding["actionableFindings"])
+		if !ok || string(encoded) != tc.link || string(encodedList) != tc.links || finding["actionableReason"] != tc.reason {
 			t.Fatal(finding)
 		}
 	}

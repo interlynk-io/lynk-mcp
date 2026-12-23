@@ -1599,7 +1599,7 @@ func (s *Server) handleAddSecurityIncidentMarkers(ctx context.Context, request m
 	return formatResult(map[string]interface{}{
 		"markers":      formatted,
 		"totalCount":   len(formatted),
-		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers. Use preview_security_incident_draft_marker for CPE and range previews; ordinary live and dry-run scans do not evaluate CPE and range markers until the method is approved and the live switch has shipped.",
+		"scanBehavior": "If the incident is active or resolved, the API queues impact scanning for the added markers. Use preview_security_incident_draft_marker for CPE and range previews; live and dry-run scans evaluate CPE and range markers only after their match method is approved.",
 	})
 }
 
@@ -3376,6 +3376,7 @@ func formatSecurityIncidentFindingsResult(result *api.SecurityIncidentFindingsRe
 		findings[i] = formatSecurityIncidentFinding(&result.Findings[i])
 		findings[i]["actionableReason"] = result.Findings[i].ActionableReason
 		findings[i]["actionableFinding"] = result.Findings[i].ActionableFinding
+		findings[i]["actionableFindings"] = result.Findings[i].ActionableFindings
 	}
 
 	return map[string]interface{}{
