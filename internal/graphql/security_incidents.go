@@ -14,6 +14,93 @@
 
 package graphql
 
+const securityIncidentRevisionFields = `
+	id
+	ruleKey
+	revisionNumber
+	published
+	evidence
+	confirmationReference
+	exposure
+	confidence
+	conditions
+	fixEvidence
+	recommendationKind
+	recommendation
+	supportedMatchMethods
+	coverageLimits
+	markerIds
+	createdAt
+	createdById
+	reviewedAt
+	reviewedById
+	reviewedBy { id }
+	advisorySnapshot
+`
+
+const securityIncidentCoverageFields = `
+	stableIdentifier
+	identifiers
+	title
+	sourceUrl
+	ruleKey
+	ruleRevisionId
+	conditions
+	exposure
+	confidence
+	supportedMatchMethods
+	coverageLimits
+	recommendationKind
+	recommendation
+	validatedIndicatorCount
+`
+
+const securityIncidentAdvisoryFields = `
+	id
+	stableIdentifier
+	identifiers
+	title
+	sourceUrl
+	rules {
+		key
+		creationGate
+		latestRevision { ` + securityIncidentRevisionFields + ` }
+		publishedRevision { ` + securityIncidentRevisionFields + ` }
+		revisions { ` + securityIncidentRevisionFields + ` }
+	}
+`
+
+// SecurityIncidentSaveAdvisoryMutation creates or edits an advisory.
+const SecurityIncidentSaveAdvisoryMutation = `
+	mutation SaveSecurityIncidentAdvisory($input: SaveAdvisoryInput!) {
+		saveSecurityIncidentAdvisory(input: $input) {
+			advisory { id stableIdentifier identifiers title sourceUrl }
+			errors
+		}
+	}
+`
+
+// SecurityIncidentSaveRuleRevisionMutation appends a draft when rule content changes.
+const SecurityIncidentSaveRuleRevisionMutation = `
+	mutation SaveSecurityIncidentRuleRevision($input: SaveRuleRevisionInput!) {
+		saveSecurityIncidentRuleRevision(input: $input) {
+			revision { ` + securityIncidentRevisionFields + ` }
+			errors
+		}
+	}
+`
+
+// SecurityIncidentPublishRuleRevisionMutation reviews a revision and returns coverage.
+const SecurityIncidentPublishRuleRevisionMutation = `
+	mutation PublishSecurityIncidentRuleRevision($input: PublishRuleRevisionInput!) {
+		publishSecurityIncidentRuleRevision(input: $input) {
+			revision { ` + securityIncidentRevisionFields + ` }
+			coverageSummary { ` + securityIncidentCoverageFields + ` }
+			errors
+		}
+	}
+`
+
 const securityIncidentFields = `
 	id
 	title
@@ -33,12 +120,19 @@ const securityIncidentFields = `
 		id
 		markerType
 		purl
+		cpe
 		componentName
 		componentVersion
 		githubUrl
 		active
 		addedAt
 		withdrawnAt
+		artifactIdentifier
+		ruleRefs
+		advisoryIdentifiers
+		evaluable
+		notEvaluableReason
+		versionRange
 	}
 	orgImpactState {
 		status
@@ -100,7 +194,49 @@ const securityIncidentFindingFields = `
 	}
 `
 
+const investigationFields = "status closedAt closedBy disposition evidence"
+
 const (
+	securityIncidentCreationFields = `
+		id
+		creationApproval { approvedAt approvedBy reviewerEmail ruleRevisionIds summary revokedAt pendingRevisionIds }
+	`
+	SecurityIncidentCreationApprovalQuery = `
+		query SecurityIncidentCreationApproval($id: Uuid!) {
+			securityIncident(id: $id) { ` + securityIncidentCreationFields + ` }
+		}
+	`
+	ApproveSecurityIncidentCreationMutation = `
+		mutation ApproveSecurityIncidentCreation($input: ApproveCreationInput!) {
+			approveSecurityIncidentCreation(input: $input) {
+				incident { ` + securityIncidentCreationFields + ` }
+				errors
+			}
+		}
+	`
+	RevokeSecurityIncidentCreationMutation = `
+		mutation RevokeSecurityIncidentCreation($input: RevokeCreationInput!) {
+			revokeSecurityIncidentCreation(input: $input) {
+				incident { ` + securityIncidentCreationFields + ` }
+				errors
+			}
+		}
+	`
+	SecurityIncidentReviewItemsQuery = `
+		query SecurityIncidentReviewItems($id: Uuid!) {
+			securityIncident(id: $id) { id findingReviewItems }
+		}
+	`
+
+	CloseSecurityIncidentInvestigationMutation = `
+		mutation CloseSecurityIncidentInvestigation($incidentId: Uuid!, $disposition: String!, $evidence: String!) {
+			closeSecurityIncidentInvestigation(input: { incidentId: $incidentId, disposition: $disposition, evidence: $evidence }) {
+				errors
+				investigation { ` + investigationFields + ` }
+			}
+		}
+	`
+
 	// SecurityIncidentsQuery lists security incidents visible to the current organization.
 	SecurityIncidentsQuery = `
 		query SecurityIncidents($status: [String!]) {
@@ -115,6 +251,10 @@ const (
 		query SecurityIncident($id: Uuid!) {
 			securityIncident(id: $id) {
 				` + securityIncidentFields + `
+				orgImpactState { investigation { ` + investigationFields + ` } }
+				creationGate
+				coverageSummary { ` + securityIncidentCoverageFields + ` }
+				advisories { ` + securityIncidentAdvisoryFields + ` }
 			}
 		}
 	`
@@ -130,6 +270,9 @@ const (
 				severity
 				findings(statuses: $statuses) {
 					` + securityIncidentFindingFields + `
+					actionableReason
+					actionableFinding { id }
+					actionableFindings { id }
 				}
 			}
 		}
@@ -137,14 +280,35 @@ const (
 
 	// SecurityIncidentCreateMutation creates a draft security incident.
 	SecurityIncidentCreateMutation = `
-		mutation CreateSecurityIncident($title: String!, $severity: String!, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String) {
+		mutation CreateSecurityIncident($title: String!, $severity: String!, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String, $firstSeenAt: ISO8601DateTime) {
 			createSecurityIncident(input: {
 				title: $title,
 				severity: $severity,
 				confidence: $confidence,
 				summary: $summary,
 				recommendedActions: $recommendedActions,
-				sourceUrls: $sourceUrls
+				sourceUrls: $sourceUrls,
+				firstSeenAt: $firstSeenAt
+			}) {
+				securityIncident {
+					` + securityIncidentFields + `
+				}
+				errors
+			}
+		}
+	`
+
+	securityIncidentUpdateVariables = `$id: Uuid!, $title: String, $severity: String, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String`
+	securityIncidentUpdateInput     = `) {
+			updateSecurityIncident(input: {
+				id: $id,
+				title: $title,
+				severity: $severity,
+				confidence: $confidence,
+				summary: $summary,
+				recommendedActions: $recommendedActions,
+				sourceUrls: $sourceUrls`
+	securityIncidentUpdatePayload = `
 			}) {
 				securityIncident {
 					` + securityIncidentFields + `
@@ -155,24 +319,11 @@ const (
 	`
 
 	// SecurityIncidentUpdateMutation updates editable incident fields.
-	SecurityIncidentUpdateMutation = `
-		mutation UpdateSecurityIncident($id: Uuid!, $title: String, $severity: String, $confidence: String, $summary: String, $recommendedActions: String, $sourceUrls: String) {
-			updateSecurityIncident(input: {
-				id: $id,
-				title: $title,
-				severity: $severity,
-				confidence: $confidence,
-				summary: $summary,
-				recommendedActions: $recommendedActions,
-				sourceUrls: $sourceUrls
-			}) {
-				securityIncident {
-					` + securityIncidentFields + `
-				}
-				errors
-			}
-		}
-	`
+	SecurityIncidentUpdateMutation = `mutation UpdateSecurityIncident(` + securityIncidentUpdateVariables + securityIncidentUpdateInput + securityIncidentUpdatePayload
+
+	// SecurityIncidentUpdateFirstSeenMutation includes the optional first-seen field.
+	SecurityIncidentUpdateFirstSeenMutation = `mutation UpdateSecurityIncident(` + securityIncidentUpdateVariables + `, $firstSeenAt: ISO8601DateTime` + securityIncidentUpdateInput + `,
+				firstSeenAt: $firstSeenAt` + securityIncidentUpdatePayload
 
 	// SecurityIncidentAddMarkersMutation adds markers to an incident.
 	SecurityIncidentAddMarkersMutation = `
@@ -182,12 +333,19 @@ const (
 					id
 					markerType
 					purl
+					cpe
 					componentName
 					componentVersion
 					githubUrl
 					active
 					addedAt
 					withdrawnAt
+					artifactIdentifier
+					ruleRefs
+					advisoryIdentifiers
+					evaluable
+					notEvaluableReason
+					versionRange
 				}
 				errors
 			}
@@ -202,12 +360,19 @@ const (
 					id
 					markerType
 					purl
+					cpe
 					componentName
 					componentVersion
 					githubUrl
 					active
 					addedAt
 					withdrawnAt
+					artifactIdentifier
+					ruleRefs
+					advisoryIdentifiers
+					evaluable
+					notEvaluableReason
+					versionRange
 				}
 				errors
 			}
@@ -307,6 +472,8 @@ const (
 	SecurityIncidentDryRunResultQuery = `
 		query SecurityIncidentDryRunResult($incidentId: Uuid!) {
 			securityIncidentDryRunResult(incidentId: $incidentId) {
+				scanId
+ inventoryScope diagnostic
 				status
 				error
 				completedAt
@@ -326,6 +493,8 @@ const (
 	SecurityIncidentDryRunOrgResultQuery = `
 		query SecurityIncidentDryRunOrgResult($incidentId: Uuid!, $orgId: Uuid!, $first: Int, $after: String) {
 			securityIncidentDryRunResult(incidentId: $incidentId) {
+				scanId
+ inventoryScope diagnostic
 				status
 				error
 				completedAt

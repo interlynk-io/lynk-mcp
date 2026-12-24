@@ -50,10 +50,24 @@ type lynkClient interface {
 	BulkUpdateComponentVex(ctx context.Context, input api.BulkUpdateComponentVexInput) (*api.BulkUpdateComponentVexResult, error)
 	ListComponentVulns(ctx context.Context, input api.ListComponentVulnsInput) (*api.ComponentVulnsResult, error)
 	ListSecurityIncidents(ctx context.Context, input api.ListSecurityIncidentsInput) ([]api.SecurityIncident, error)
+	GetSecurityIncidentCreationApproval(ctx context.Context, id string) (*api.SecurityIncidentCreationApproval, error)
+	ApproveSecurityIncidentCreation(ctx context.Context, incidentID, scanID string) (*api.IncidentCreationResult, error)
+	RevokeSecurityIncidentCreation(ctx context.Context, incidentID string) (*api.IncidentCreationResult, error)
+	GetSecurityIncidentReviewItems(ctx context.Context, id string) (*api.SecurityIncidentReviewItems, error)
+	CloseSecurityIncidentInvestigation(ctx context.Context, input api.CloseSecurityIncidentInvestigationInput) (*api.CloseSecurityIncidentInvestigationResult, error)
 	GetSecurityIncident(ctx context.Context, id string) (*api.SecurityIncident, error)
 	CreateSecurityIncident(ctx context.Context, input api.CreateSecurityIncidentInput) (*api.CreateSecurityIncidentResult, error)
 	UpdateSecurityIncident(ctx context.Context, input api.UpdateSecurityIncidentInput) (*api.SecurityIncidentMutationResult, error)
 	GetSecurityIncidentFindings(ctx context.Context, input api.SecurityIncidentFindingsInput) (*api.SecurityIncidentFindingsResult, error)
+	RunSecurityIncidentMatchComparison(context.Context, map[string]interface{}) (*api.SecurityIncidentMatchResult, error)
+	GetSecurityIncidentMatchComparison(context.Context, string, string, bool) (map[string]interface{}, error)
+	ListSecurityIncidentMatchComparisons(context.Context, map[string]interface{}) (map[string]interface{}, error)
+	GetSecurityIncidentMatchingApprovals(context.Context, bool) ([]map[string]interface{}, error)
+	ApproveSecurityIncidentMatchMethod(context.Context, map[string]interface{}) (*api.SecurityIncidentMatchResult, error)
+	RevokeSecurityIncidentMatchMethod(context.Context, map[string]interface{}) (*api.SecurityIncidentMatchResult, error)
+	SaveSecurityIncidentAdvisory(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
+	SaveSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
+	PublishSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
 	AddSecurityIncidentMarkers(ctx context.Context, incidentID string, markers []api.SecurityIncidentMarkerInput) (*api.AddSecurityIncidentMarkersResult, error)
 	WithdrawSecurityIncidentMarkers(ctx context.Context, incidentID string, markerIDs []string) (*api.SecurityIncidentMarkersResult, error)
 	PublishSecurityIncident(ctx context.Context, id string) (*api.SecurityIncidentMutationResult, error)
@@ -428,6 +442,9 @@ func (s *Server) registerTools() {
 		mcp.WithString("after", mcp.Description("Cursor for the next page")),
 	), s.handleSearchVulnerabilities)
 
+	s.registerSecurityIncidentAdvisoryTools()
+	s.registerSecurityIncidentMatchingTools()
+
 	// Security incident tools
 	s.mcp.AddTool(mcp.NewTool("list_security_incidents",
 		mcp.WithDescription("List supply-chain security incidents visible to the current organization"),
@@ -435,7 +452,7 @@ func (s *Server) registerTools() {
 	), s.handleListSecurityIncidents)
 
 	s.mcp.AddTool(mcp.NewTool("get_security_incident",
-		mcp.WithDescription("Get a supply-chain security incident by ID, including markers and current organization impact state"),
+		mcp.WithDescription("Get a supply-chain security incident by ID, including coverageSummary, markers and current organization impact state. Operators also receive advisories, rule revision history and creationGate; customer reads retain the API empty/null values. latestRevision may already be published. Marker links reflect latest membership; evaluability uses published rule context"),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The UUID of the security incident")),
 	), s.handleGetSecurityIncident)
 
@@ -448,6 +465,7 @@ func (s *Server) registerTools() {
 		mcp.WithString("summary", mcp.Description("Incident summary")),
 		mcp.WithString("recommended_actions", mcp.Description("Markdown recommended actions")),
 		mcp.WithString("source_urls", mcp.Description("Markdown source URLs")),
+		mcp.WithString("first_seen_at", mcp.Description("First seen as an RFC 3339 (ISO 8601) date-time or YYYY-MM-DD at midnight UTC. Omit to use the server default.")),
 	), s.handleCreateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("update_security_incident",
@@ -460,20 +478,27 @@ func (s *Server) registerTools() {
 		mcp.WithString("summary", mcp.Description("Incident summary")),
 		mcp.WithString("recommended_actions", mcp.Description("Markdown recommended actions")),
 		mcp.WithString("source_urls", mcp.Description("Markdown source URLs")),
+		mcp.WithString("first_seen_at", mcp.Description("First seen as an RFC 3339 (ISO 8601) date-time or YYYY-MM-DD at midnight UTC. Omit to leave it unchanged.")),
 	), s.handleUpdateSecurityIncident)
 
 	s.mcp.AddTool(mcp.NewTool("add_security_incident_markers",
-		mcp.WithDescription("Add markers to a security incident. For active/resolved incidents, marker additions queue impact scanning. Requires confirm=true."),
+		mcp.WithDescription("Add incident markers with operator manage permission and confirm=true; active/resolved incidents queue impact scanning. Use preview_security_incident_draft_marker for CPE and range previews; live and dry-run scans evaluate CPE and range markers only after their match method is approved. Approving a match method switches live matching for that method and queues rescans. Until exact PURL matching is approved, the API rejects a second active marker in the same incident that differs only by distro or by case on case-sensitive package types. When supplying purl or version_range, follow the field descriptions and use the returned normalized values. Parsing, validation and evaluation stay in lynk-api. evaluable is marker validity in published rule context, not evidence of artifact applicability or completed dry-run review."),
 		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Must be true to add markers")),
 		mcp.WithString("security_incident_id", mcp.Required(), mcp.Description("The UUID of the security incident")),
-		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and purl/component_name/component_version/github_url"), mcp.Items(map[string]interface{}{
+		mcp.WithArray("markers", mcp.Required(), mcp.Description("Marker objects with marker_type and cpe/purl/version_range/component_name/component_version/github_url, optional rule_refs to existing incident rules and exact artifact_identifier. An unknown reference returns unknown_rule_ref and rolls back the batch"), mcp.Items(map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
-				"marker_type":       map[string]interface{}{"type": "string"},
-				"purl":              map[string]interface{}{"type": "string"},
-				"component_name":    map[string]interface{}{"type": "string"},
-				"component_version": map[string]interface{}{"type": "string"},
-				"github_url":        map[string]interface{}{"type": "string"},
+				"marker_type":         map[string]interface{}{"type": "string"},
+				"version_range":       map[string]interface{}{"type": "string", "description": `For a CPE with wildcard version *, use only vers:intdot/ with dotted integers, for example vers:intdot/>=3.0.0|<3.0.16. Native deb/rpm/apk versions, Go v prefixes, letter suffixes and prereleases are unsupported for CPE ranges. CPE release scope comes from conditions.distros on the linked revision. For Debian binary-package ranges use marker_type component_identity with a versionless pkg:deb PURL, for example purl: pkg:deb/debian/openssl?distro=bookworm and version_range: vers:deb/>=1.0|!=1.2-3|<1.4-2. Preserve supplied text, including empty text for server validation; omit when unused. Bare versions are exact; >/>= and </<= bound intervals, != excludes, and | separates constraints. List constraints in ascending Debian version order with alternating bounds; disjoint intervals: vers:deb/>=1|<2|>=3|<4. Whitespace, leading =, empty tokens, duplicate/equal Debian versions and unordered constraints are rejected, not repaired. * must stand alone. Percent escapes decode once and reads return decoded canonical text. Only Debian PURL ranges are supported. Non-Debian package types return unsupported_version_ecosystem:<type>. Versioned PURLs and complete name/version pairs are rejected. Ordering uses native Debian epoch/upstream/revision semantics. Debian release scope comes from the marker's distro qualifier: bookworm and debian-12 normalize together. Other distros require an exactly matching release identifier containing a number, such as ubuntu-22.04; arbitrary codenames such as jammy return range_release_unresolved. Rule conditions.distros compares exact spellings. A concrete arch can be authored but requires a published linked rule for evaluability. running_on_unsupported: one match evaluates one installed component; record cross-component platform dependencies in coverage limits. Broad means no distro release constraint or an interval with no upper bound, including * and exclusion-only ranges; release-scoped exact-only ranges are not broad. For a broad range, run preview_security_incident_draft_marker and read its report before passing range_dry_run_reviewed: true. Unlinked broad ranges evaluate unknown with broad_range_unreviewed. Missing/wildcard/unparseable installed versions and unresolved releases stay unknown, without string-order fallback or automatic creation. Parsing and evaluation stay in lynk-api.`},
+				"purl":                map[string]interface{}{"type": "string", "description": "Valid package URL without a subpath. Qualifiers must survive normalization: use %2B for a literal + in a qualifier value and omit empty or duplicate qualifiers. Omit namespaces for bitnami, cargo, chrome-extension, nuget, oci, otp, pub and pypi. Use the returned purl as the saved value."},
+				"cpe":                 map[string]interface{}{"type": "string", "description": `Preview unsaved CPEs with preview_security_incident_draft_marker. Live and dry-run scans require separate approvals for exact CPE and CPE range matching. CPE 2.3 formatted string, for example cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*. Use marker_type component_identity and a concrete part (a, o or h), vendor and product. Exact CPE requires a concrete version. With version_range use * as the version, for example cpe:2.3:a:vendor:product:*:*:*:*:*:*:*:*. CPE cannot share a marker with PURL or a complete component name and version. Whole-field * means ANY; - means NA; neither is an exact version. Comparison is case-insensitive. Escape literal colons as \: and literal wildcards as \* and \?. CPE 2.2 URIs are unsupported. Preserve text and backslashes; omit when unused. Validation stays in the API. For exact CPE, only the first CPE is matched by vendor and product. Later CPEs require exact spelling. A CPE range can evaluate a later related CPE.`},
+				"component_name":      map[string]interface{}{"type": "string"},
+				"component_version":   map[string]interface{}{"type": "string"},
+				"github_url":          map[string]interface{}{"type": "string"},
+				"artifact_identifier": map[string]interface{}{"type": "string", "description": "Exact artifact text, including significant whitespace; omit for a blank field"},
+				"rule_refs": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "object", "properties": map[string]interface{}{
+					"advisory_stable_identifier": map[string]interface{}{"type": "string"}, "rule_key": map[string]interface{}{"type": "string"},
+				}, "required": []string{"advisory_stable_identifier", "rule_key"}}},
 			},
 			"required": []string{"marker_type"},
 		})),
@@ -515,6 +540,37 @@ func (s *Server) registerTools() {
 		mcp.WithBoolean("customer_visible", mcp.Description("Whether this update is visible to customers")),
 	), s.handleCreateSecurityIncidentUpdate)
 
+	s.mcp.AddTool(mcp.NewTool("get_security_incident_creation_approval",
+		mcp.WithDescription("Operator only. Inspect creation approval and pending revisions. Null means no approval. A revoked approval is historical."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+	), s.handleGetSecurityIncidentCreationApproval)
+
+	s.mcp.AddTool(mcp.NewTool("approve_security_incident_creation",
+		mcp.WithDescription("Operator only. Approve vulnerability creation for eligible environments. May trigger backfill. Separate from method approval and publication attestation. Freeze rules, markers and methods from scan through approval or rerun and review again. Requires the latest completed scan, unexpired (default 24 hours from creation). Newer pending or failed scans alone do not invalidate it."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+		mcp.WithString("dry_run_scan_id", mcp.Required(), mcp.Description("Exact scanId explicitly reviewed from a completed get_security_incident_dry_run_result. Never select automatically.")),
+		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Explicitly confirm this operation")),
+	), s.handleApproveSecurityIncidentCreation)
+
+	s.mcp.AddTool(mcp.NewTool("revoke_security_incident_creation",
+		mcp.WithDescription("Operator only. Revoke creation approval while retaining approval history."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Explicitly confirm this operation")),
+	), s.handleRevokeSecurityIncidentCreation)
+
+	s.mcp.AddTool(mcp.NewTool("get_security_incident_review_items",
+		mcp.WithDescription("Operator only. Inspect review events and raw evidence. For alias_redirect_blocked_by_ticket_context, the customer unlinks the duplicate ticket, then the operator runs rerun_security_incident_impact_scan. This read changes no tickets or merges."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+	), s.handleGetSecurityIncidentReviewItems)
+
+	s.mcp.AddTool(mcp.NewTool("close_security_incident_investigation",
+		mcp.WithDescription("Close the current organization's compromise investigation independently of inventory exposure. Closure cannot be undone. Requires Manage Security Incidents and confirm=true."),
+		mcp.WithString("incident_id", mcp.Required(), mcp.Description("Incident UUID")),
+		mcp.WithString("disposition", mcp.Required(), mcp.Description("no_compromise_found, remediated or accepted_risk")),
+		mcp.WithString("evidence", mcp.Required(), mcp.Description("Evidence supporting closure")),
+		mcp.WithBoolean("confirm", mcp.Required(), mcp.Description("Explicit confirmation of irreversible closure")),
+	), s.handleCloseSecurityIncidentInvestigation)
+
 	s.mcp.AddTool(mcp.NewTool("get_security_incident_findings",
 		mcp.WithDescription("Get customer-facing findings for a security incident in the current organization"),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The UUID of the security incident")),
@@ -541,7 +597,7 @@ func (s *Server) registerTools() {
 	), s.handleDryRunSecurityIncidentImpactScan)
 
 	s.mcp.AddTool(mcp.NewTool("get_security_incident_dry_run_result",
-		mcp.WithDescription("Get the latest dry-run impact scan result. Operator-only. Poll no more than once every 2 seconds after queueing a dry run. Without org_id returns org summaries; with org_id returns paginated findings."),
+		mcp.WithDescription("Get the latest scan and its own scanId (null without a scan). Only review completed results for creation approval. Pending and failed IDs cannot be approved. Operator-only. Poll no more than once every 2 seconds after queueing a dry run. Without org_id returns org summaries; with org_id returns paginated findings."),
 		mcp.WithString("incident_id", mcp.Required(), mcp.Description("The UUID of the security incident")),
 		mcp.WithString("org_id", mcp.Description("Organization UUID to fetch detailed dry-run findings for")),
 		mcp.WithNumber("limit", mcp.Description("Maximum number of findings to return when org_id is provided (default: 50, max: 100)")),
