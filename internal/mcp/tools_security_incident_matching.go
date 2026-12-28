@@ -112,7 +112,7 @@ func (s *Server) handleSecurityIncidentMatching(ctx context.Context, request mcp
 		return formatResult(run)
 	}
 	if name == "list_security_incident_match_comparisons" {
-		input := mapAdvisoryToolInput(args, map[string]string{"kind": "kind", "incident_id": "incidentId", "limit": "first", "after": "after"})
+		input := mapIncidentToolInput(args, map[string]string{"kind": "kind", "incident_id": "incidentId", "limit": "first", "after": "after"})
 		if kind, ok := input["kind"].(string); ok {
 			input["kind"] = strings.ToUpper(kind)
 		}
@@ -146,7 +146,7 @@ func (s *Server) handleSecurityIncidentMatching(ctx context.Context, request mcp
 	case "revoke_security_incident_match_method":
 		fields = map[string]string{"match_method": "matchMethod"}
 	}
-	input := mapAdvisoryToolInput(args, fields)
+	input := mapIncidentToolInput(args, fields)
 	for _, key := range []string{"inventoryScope", "matchMethod"} {
 		if value, ok := input[key].(string); ok {
 			input[key] = strings.ToUpper(value)
@@ -158,7 +158,7 @@ func (s *Server) handleSecurityIncidentMatching(ctx context.Context, request mcp
 		}
 		if name == "preview_security_incident_draft_marker" {
 			input["incidentIds"] = []string{args["incident_id"].(string)}
-			input["draftMarker"] = mapAdvisoryToolInput(args, map[string]string{"purl": "purl", "cpe": "cpe", "version_range": "versionRange", "component_name": "componentName", "component_version": "componentVersion"})
+			input["draftMarker"] = mapIncidentToolInput(args, map[string]string{"purl": "purl", "cpe": "cpe", "version_range": "versionRange", "component_name": "componentName", "component_version": "componentVersion"})
 		}
 		if value, exists := input["expectations"]; exists {
 			rows, err := matchingExpectations(value)
@@ -284,7 +284,7 @@ func matchingExpectations(value interface{}) ([]interface{}, error) {
 	mapped := make([]interface{}, len(rows))
 	for i, row := range rows {
 		if object, ok := row.(map[string]interface{}); ok {
-			mapped[i] = mapAdvisoryNestedInput(object, map[string]string{"incident_id": "incidentId", "marker_id": "markerId", "component_id": "componentId", "sbom_id": "sbomId"})
+			mapped[i] = mapIncidentNestedInput(object, map[string]string{"incident_id": "incidentId", "marker_id": "markerId", "component_id": "componentId", "sbom_id": "sbomId"})
 		} else {
 			mapped[i] = row
 		}

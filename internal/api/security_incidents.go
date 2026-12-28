@@ -25,7 +25,7 @@ import (
 // SecurityIncident represents a supply-chain security incident.
 type SecurityIncident struct {
 	CoverageSummary    []map[string]interface{}
-	Advisories         []map[string]interface{}
+	Vulnerabilities    []map[string]interface{}
 	CreationGate       map[string]interface{}
 	ID                 string
 	Title              string
@@ -47,22 +47,22 @@ type SecurityIncident struct {
 
 // SecurityIncidentMarker represents an incident indicator or affected component identity.
 type SecurityIncidentMarker struct {
-	VersionRange        *string
-	ArtifactIdentifier  *string
-	RuleRefs            interface{}
-	AdvisoryIdentifiers []string
-	Evaluable           bool
-	NotEvaluableReason  *string
-	ID                  string
-	MarkerType          string
-	Purl                string
-	Cpe                 *string
-	ComponentName       string
-	ComponentVersion    string
-	GithubURL           string
-	Active              bool
-	AddedAt             time.Time
-	WithdrawnAt         *time.Time
+	VersionRange             *string
+	ArtifactIdentifier       *string
+	RuleRefs                 interface{}
+	VulnerabilityIdentifiers []string
+	Evaluable                bool
+	NotEvaluableReason       *string
+	ID                       string
+	MarkerType               string
+	Purl                     string
+	Cpe                      *string
+	ComponentName            string
+	ComponentVersion         string
+	GithubURL                string
+	Active                   bool
+	AddedAt                  time.Time
+	WithdrawnAt              *time.Time
 }
 
 // OrganizationSecurityIncidentState contains the current organization's impact rollup.
@@ -107,8 +107,8 @@ type UpdateSecurityIncidentInput struct {
 
 // SecurityIncidentRuleRefInput links a marker to an existing incident rule.
 type SecurityIncidentRuleRefInput struct {
-	AdvisoryStableIdentifier string `json:"advisoryStableIdentifier"`
-	RuleKey                  string `json:"ruleKey"`
+	VulnerabilityStableIdentifier string `json:"vulnerabilityStableIdentifier"`
+	RuleKey                       string `json:"ruleKey"`
 }
 
 // SecurityIncidentMarkerInput contains fields for creating a marker.
@@ -317,7 +317,7 @@ type SecurityIncidentDryRunFinding struct {
 
 type securityIncidentGraphQL struct {
 	CoverageSummary    []map[string]interface{}        `json:"coverageSummary"`
-	Advisories         []map[string]interface{}        `json:"advisories"`
+	Vulnerabilities    []map[string]interface{}        `json:"vulnerabilities"`
 	CreationGate       map[string]interface{}          `json:"creationGate"`
 	ID                 string                          `json:"id"`
 	Title              string                          `json:"title"`
@@ -348,22 +348,22 @@ type securityIncidentGraphQL struct {
 }
 
 type securityIncidentMarkerGraphQL struct {
-	VersionRange        *string     `json:"versionRange"`
-	ArtifactIdentifier  *string     `json:"artifactIdentifier"`
-	RuleRefs            interface{} `json:"ruleRefs"`
-	AdvisoryIdentifiers []string    `json:"advisoryIdentifiers"`
-	Evaluable           bool        `json:"evaluable"`
-	NotEvaluableReason  *string     `json:"notEvaluableReason"`
-	ID                  string      `json:"id"`
-	MarkerType          string      `json:"markerType"`
-	Cpe                 *string     `json:"cpe"`
-	Purl                string      `json:"purl"`
-	ComponentName       string      `json:"componentName"`
-	ComponentVersion    string      `json:"componentVersion"`
-	GithubURL           string      `json:"githubUrl"`
-	Active              bool        `json:"active"`
-	AddedAt             time.Time   `json:"addedAt"`
-	WithdrawnAt         *time.Time  `json:"withdrawnAt"`
+	VersionRange             *string     `json:"versionRange"`
+	ArtifactIdentifier       *string     `json:"artifactIdentifier"`
+	RuleRefs                 interface{} `json:"ruleRefs"`
+	VulnerabilityIdentifiers []string    `json:"vulnerabilityIdentifiers"`
+	Evaluable                bool        `json:"evaluable"`
+	NotEvaluableReason       *string     `json:"notEvaluableReason"`
+	ID                       string      `json:"id"`
+	MarkerType               string      `json:"markerType"`
+	Cpe                      *string     `json:"cpe"`
+	Purl                     string      `json:"purl"`
+	ComponentName            string      `json:"componentName"`
+	ComponentVersion         string      `json:"componentVersion"`
+	GithubURL                string      `json:"githubUrl"`
+	Active                   bool        `json:"active"`
+	AddedAt                  time.Time   `json:"addedAt"`
+	WithdrawnAt              *time.Time  `json:"withdrawnAt"`
 }
 
 type securityIncidentUpdateGraphQL struct {
@@ -916,7 +916,7 @@ func mapSecurityIncident(input securityIncidentGraphQL) SecurityIncident {
 
 	return SecurityIncident{
 		CoverageSummary:    input.CoverageSummary,
-		Advisories:         input.Advisories,
+		Vulnerabilities:    input.Vulnerabilities,
 		CreationGate:       input.CreationGate,
 		ID:                 input.ID,
 		Title:              input.Title,
@@ -941,22 +941,22 @@ func mapSecurityIncidentMarkers(input []securityIncidentMarkerGraphQL) []Securit
 	markers := make([]SecurityIncidentMarker, len(input))
 	for i, marker := range input {
 		markers[i] = SecurityIncidentMarker{
-			VersionRange:        marker.VersionRange,
-			ArtifactIdentifier:  marker.ArtifactIdentifier,
-			RuleRefs:            marker.RuleRefs,
-			AdvisoryIdentifiers: marker.AdvisoryIdentifiers,
-			Evaluable:           marker.Evaluable,
-			NotEvaluableReason:  marker.NotEvaluableReason,
-			ID:                  marker.ID,
-			MarkerType:          marker.MarkerType,
-			Purl:                marker.Purl,
-			Cpe:                 marker.Cpe,
-			ComponentName:       marker.ComponentName,
-			ComponentVersion:    marker.ComponentVersion,
-			GithubURL:           marker.GithubURL,
-			Active:              marker.Active,
-			AddedAt:             marker.AddedAt,
-			WithdrawnAt:         marker.WithdrawnAt,
+			VersionRange:             marker.VersionRange,
+			ArtifactIdentifier:       marker.ArtifactIdentifier,
+			RuleRefs:                 marker.RuleRefs,
+			VulnerabilityIdentifiers: marker.VulnerabilityIdentifiers,
+			Evaluable:                marker.Evaluable,
+			NotEvaluableReason:       marker.NotEvaluableReason,
+			ID:                       marker.ID,
+			MarkerType:               marker.MarkerType,
+			Purl:                     marker.Purl,
+			Cpe:                      marker.Cpe,
+			ComponentName:            marker.ComponentName,
+			ComponentVersion:         marker.ComponentVersion,
+			GithubURL:                marker.GithubURL,
+			Active:                   marker.Active,
+			AddedAt:                  marker.AddedAt,
+			WithdrawnAt:              marker.WithdrawnAt,
 		}
 	}
 	return markers
@@ -1099,31 +1099,31 @@ func mapSecurityIncidentDryRunOrgResult(input dryRunOrgResultGraphQL) SecurityIn
 	}
 }
 
-// SecurityIncidentAdvisoryResult preserves typed GraphQL fields and opaque JSON values.
-type SecurityIncidentAdvisoryResult struct {
-	Advisory        map[string]interface{}   `json:"advisory"`
+// SecurityIncidentVulnerabilityResult preserves typed GraphQL fields and opaque JSON values.
+type SecurityIncidentVulnerabilityResult struct {
+	Vulnerability   map[string]interface{}   `json:"vulnerability"`
 	Revision        map[string]interface{}   `json:"revision"`
 	CoverageSummary []map[string]interface{} `json:"coverageSummary"`
 	Errors          []string                 `json:"errors"`
 }
 
-// SaveSecurityIncidentAdvisory preserves omission and explicit null in the Relay input.
-func (c *Client) SaveSecurityIncidentAdvisory(ctx context.Context, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
-	return c.securityIncidentAdvisoryMutation(ctx, graphql.SecurityIncidentSaveAdvisoryMutation, "saveSecurityIncidentAdvisory", input)
+// SaveSecurityIncidentVulnerability preserves omission and explicit null in the Relay input.
+func (c *Client) SaveSecurityIncidentVulnerability(ctx context.Context, input map[string]interface{}) (*SecurityIncidentVulnerabilityResult, error) {
+	return c.securityIncidentVulnerabilityMutation(ctx, graphql.SecurityIncidentSaveVulnerabilityMutation, "saveSecurityIncidentVulnerability", input)
 }
 
 // SaveSecurityIncidentRuleRevision saves rule content without local validation.
-func (c *Client) SaveSecurityIncidentRuleRevision(ctx context.Context, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
-	return c.securityIncidentAdvisoryMutation(ctx, graphql.SecurityIncidentSaveRuleRevisionMutation, "saveSecurityIncidentRuleRevision", input)
+func (c *Client) SaveSecurityIncidentRuleRevision(ctx context.Context, input map[string]interface{}) (*SecurityIncidentVulnerabilityResult, error) {
+	return c.securityIncidentVulnerabilityMutation(ctx, graphql.SecurityIncidentSaveRuleRevisionMutation, "saveSecurityIncidentRuleRevision", input)
 }
 
 // PublishSecurityIncidentRuleRevision submits review attestations to the API.
-func (c *Client) PublishSecurityIncidentRuleRevision(ctx context.Context, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
-	return c.securityIncidentAdvisoryMutation(ctx, graphql.SecurityIncidentPublishRuleRevisionMutation, "publishSecurityIncidentRuleRevision", input)
+func (c *Client) PublishSecurityIncidentRuleRevision(ctx context.Context, input map[string]interface{}) (*SecurityIncidentVulnerabilityResult, error) {
+	return c.securityIncidentVulnerabilityMutation(ctx, graphql.SecurityIncidentPublishRuleRevisionMutation, "publishSecurityIncidentRuleRevision", input)
 }
 
-func (c *Client) securityIncidentAdvisoryMutation(ctx context.Context, query, field string, input map[string]interface{}) (*SecurityIncidentAdvisoryResult, error) {
-	var response map[string]SecurityIncidentAdvisoryResult
+func (c *Client) securityIncidentVulnerabilityMutation(ctx context.Context, query, field string, input map[string]interface{}) (*SecurityIncidentVulnerabilityResult, error) {
+	var response map[string]SecurityIncidentVulnerabilityResult
 	if err := c.gql.Execute(ctx, query, map[string]interface{}{"input": input}, &response); err != nil {
 		return nil, err
 	}

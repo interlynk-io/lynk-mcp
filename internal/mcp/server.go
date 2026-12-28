@@ -65,9 +65,9 @@ type lynkClient interface {
 	GetSecurityIncidentMatchingApprovals(context.Context, bool) ([]map[string]interface{}, error)
 	ApproveSecurityIncidentMatchMethod(context.Context, map[string]interface{}) (*api.SecurityIncidentMatchResult, error)
 	RevokeSecurityIncidentMatchMethod(context.Context, map[string]interface{}) (*api.SecurityIncidentMatchResult, error)
-	SaveSecurityIncidentAdvisory(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
-	SaveSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
-	PublishSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)
+	SaveSecurityIncidentVulnerability(context.Context, map[string]interface{}) (*api.SecurityIncidentVulnerabilityResult, error)
+	SaveSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentVulnerabilityResult, error)
+	PublishSecurityIncidentRuleRevision(context.Context, map[string]interface{}) (*api.SecurityIncidentVulnerabilityResult, error)
 	AddSecurityIncidentMarkers(ctx context.Context, incidentID string, markers []api.SecurityIncidentMarkerInput) (*api.AddSecurityIncidentMarkersResult, error)
 	WithdrawSecurityIncidentMarkers(ctx context.Context, incidentID string, markerIDs []string) (*api.SecurityIncidentMarkersResult, error)
 	PublishSecurityIncident(ctx context.Context, id string) (*api.SecurityIncidentMutationResult, error)
@@ -442,7 +442,7 @@ func (s *Server) registerTools() {
 		mcp.WithString("after", mcp.Description("Cursor for the next page")),
 	), s.handleSearchVulnerabilities)
 
-	s.registerSecurityIncidentAdvisoryTools()
+	s.registerSecurityIncidentVulnerabilityTools()
 	s.registerSecurityIncidentMatchingTools()
 
 	// Security incident tools
@@ -452,7 +452,7 @@ func (s *Server) registerTools() {
 	), s.handleListSecurityIncidents)
 
 	s.mcp.AddTool(mcp.NewTool("get_security_incident",
-		mcp.WithDescription("Get a supply-chain security incident by ID, including coverageSummary, markers and current organization impact state. Operators also receive advisories, rule revision history and creationGate; customer reads retain the API empty/null values. latestRevision may already be published. Marker links reflect latest membership; evaluability uses published rule context"),
+		mcp.WithDescription("Get a supply-chain security incident by ID, including coverageSummary, markers and current organization impact state. Operators also receive vulnerabilities, rule revision history and creationGate; customer reads retain the API empty/null values. latestRevision may already be published. Marker links reflect latest membership; evaluability uses published rule context"),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The UUID of the security incident")),
 	), s.handleGetSecurityIncident)
 
@@ -497,8 +497,8 @@ func (s *Server) registerTools() {
 				"github_url":          map[string]interface{}{"type": "string"},
 				"artifact_identifier": map[string]interface{}{"type": "string", "description": "Exact artifact text, including significant whitespace; omit for a blank field"},
 				"rule_refs": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "object", "properties": map[string]interface{}{
-					"advisory_stable_identifier": map[string]interface{}{"type": "string"}, "rule_key": map[string]interface{}{"type": "string"},
-				}, "required": []string{"advisory_stable_identifier", "rule_key"}}},
+					"vulnerability_stable_identifier": map[string]interface{}{"type": "string"}, "rule_key": map[string]interface{}{"type": "string"},
+				}, "required": []string{"vulnerability_stable_identifier", "rule_key"}}},
 			},
 			"required": []string{"marker_type"},
 		})),

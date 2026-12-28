@@ -35,7 +35,7 @@ const securityIncidentRevisionFields = `
 	reviewedAt
 	reviewedById
 	reviewedBy { id }
-	advisorySnapshot
+	vulnerabilitySnapshot
 `
 
 const securityIncidentCoverageFields = `
@@ -55,7 +55,7 @@ const securityIncidentCoverageFields = `
 	validatedIndicatorCount
 `
 
-const securityIncidentAdvisoryFields = `
+const securityIncidentVulnerabilityFields = `
 	id
 	stableIdentifier
 	identifiers
@@ -70,11 +70,11 @@ const securityIncidentAdvisoryFields = `
 	}
 `
 
-// SecurityIncidentSaveAdvisoryMutation creates or edits an advisory.
-const SecurityIncidentSaveAdvisoryMutation = `
-	mutation SaveSecurityIncidentAdvisory($input: SaveAdvisoryInput!) {
-		saveSecurityIncidentAdvisory(input: $input) {
-			advisory { id stableIdentifier identifiers title sourceUrl }
+// SecurityIncidentSaveVulnerabilityMutation creates or edits an incident vulnerability.
+const SecurityIncidentSaveVulnerabilityMutation = `
+	mutation SaveSecurityIncidentVulnerability($input: SaveVulnerabilityInput!) {
+		saveSecurityIncidentVulnerability(input: $input) {
+			vulnerability { id stableIdentifier identifiers title sourceUrl }
 			errors
 		}
 	}
@@ -129,7 +129,7 @@ const securityIncidentFields = `
 		withdrawnAt
 		artifactIdentifier
 		ruleRefs
-		advisoryIdentifiers
+		vulnerabilityIdentifiers
 		evaluable
 		notEvaluableReason
 		versionRange
@@ -254,7 +254,7 @@ const (
 				orgImpactState { investigation { ` + investigationFields + ` } }
 				creationGate
 				coverageSummary { ` + securityIncidentCoverageFields + ` }
-				advisories { ` + securityIncidentAdvisoryFields + ` }
+				vulnerabilities { ` + securityIncidentVulnerabilityFields + ` }
 			}
 		}
 	`
@@ -342,7 +342,7 @@ const (
 					withdrawnAt
 					artifactIdentifier
 					ruleRefs
-					advisoryIdentifiers
+					vulnerabilityIdentifiers
 					evaluable
 					notEvaluableReason
 					versionRange
@@ -369,7 +369,7 @@ const (
 					withdrawnAt
 					artifactIdentifier
 					ruleRefs
-					advisoryIdentifiers
+					vulnerabilityIdentifiers
 					evaluable
 					notEvaluableReason
 					versionRange

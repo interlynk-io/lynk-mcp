@@ -95,7 +95,7 @@ func TestMatchingTools_RegistersSchemasAndGuards(t *testing.T) {
 			t.Fatal(tool.Tool.Description)
 		}
 		if strings.HasPrefix(name, "run_") || strings.HasPrefix(name, "preview_") || strings.HasPrefix(name, "approve_") || strings.HasPrefix(name, "revoke_") {
-			result, err := (&Server{}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(nil), name)
+			result, err := (&Server{}).handleSecurityIncidentMatching(context.Background(), incidentRequest(nil), name)
 			if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "confirm must be true") {
 				t.Fatalf("%s %#v %v", name, result, err)
 			}
@@ -135,7 +135,7 @@ func TestRunMatchComparison_MapsListCSVJSONAndOmissions(t *testing.T) {
 			want["incidentIds"] = []interface{}{"incident"}
 			want["baselineDate"] = "2026-12-01"
 		}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "run_security_incident_match_comparison")
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "run_security_incident_match_comparison")
 		if err != nil || result.IsError || !reflect.DeepEqual(client.input, want) {
 			t.Fatalf("input=%#v want=%#v result=%#v err=%v", client.input, want, result, err)
 		}
@@ -161,7 +161,7 @@ func TestDraftPreview_PendingResponseNamesComparisonReader(t *testing.T) {
 	runID, status := "preview-run-123", "pending"
 	client := &matchingClient{result: &api.SecurityIncidentMatchResult{RunID: &runID, Status: &status}}
 	args := map[string]interface{}{"confirm": true, "incident_id": "incident", "organization_ids": []interface{}{"org"}}
-	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "preview_security_incident_draft_marker")
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "preview_security_incident_draft_marker")
 	if err != nil || result.IsError {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -191,7 +191,7 @@ func TestDraftPreview_MapsOnlySuppliedFields(t *testing.T) {
 			draft["componentVersion"] = "1"
 			args["inventory_scope"] = "entitled"
 		}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "preview_security_incident_draft_marker")
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "preview_security_incident_draft_marker")
 		if err != nil || result.IsError || !reflect.DeepEqual(client.input["draftMarker"], draft) || !reflect.DeepEqual(client.input["incidentIds"], []string{"incident"}) {
 			t.Fatalf("%#v %#v %v", client.input, result, err)
 		}
@@ -209,7 +209,7 @@ func TestDraftPreview_PreservesUnlinkedCpeRange(t *testing.T) {
 		"cpe": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*", "version_range": "vers:intdot/>=3.0.0|<3.0.16",
 		"revision_id": "ignored", "marker_id": "ignored", "range_dry_run_reviewed": true,
 	}
-	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "preview_security_incident_draft_marker")
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "preview_security_incident_draft_marker")
 	want := map[string]interface{}{
 		"organizationIds": []interface{}{"org"}, "incidentIds": []string{"incident"},
 		"draftMarker": map[string]interface{}{"cpe": args["cpe"], "versionRange": args["version_range"]},
@@ -227,7 +227,7 @@ func TestMatchingReads_MapsFiltersContentAndLabels(t *testing.T) {
 			args["include_report_content"] = true
 			args["report_incident_id"] = "incident"
 		}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "get_security_incident_match_comparison")
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "get_security_incident_match_comparison")
 		if err != nil || result.IsError || client.include != include || client.runID != "run" {
 			t.Fatalf("%#v %v", result, err)
 		}
@@ -240,7 +240,7 @@ func TestMatchingReads_MapsFiltersContentAndLabels(t *testing.T) {
 	}
 	for _, args := range []map[string]interface{}{{}, {"kind": "draft_preview", "incident_id": "incident", "limit": float64(10), "after": "cursor"}} {
 		client := &matchingClient{run: map[string]interface{}{"nodes": []interface{}{map[string]interface{}{"kind": "DRAFT_PREVIEW", "diagnostic": true}}}}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "list_security_incident_match_comparisons")
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "list_security_incident_match_comparisons")
 		if err != nil || result.IsError {
 			t.Fatal(err)
 		}
@@ -254,7 +254,7 @@ func TestMatchingReads_MapsFiltersContentAndLabels(t *testing.T) {
 	}
 	for _, include := range []bool{false, true} {
 		client := &matchingClient{}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(map[string]interface{}{"include_revoked": include}), "get_security_incident_matching_approvals")
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(map[string]interface{}{"include_revoked": include}), "get_security_incident_matching_approvals")
 		if err != nil || result.IsError || client.include != include || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "operator@example.org") {
 			t.Fatalf("%#v %v", result, err)
 		}
@@ -278,7 +278,7 @@ func TestGetMatchComparison_PreservesCpeRangeReport(t *testing.T) {
 	reports := []interface{}{map[string]interface{}{"incidentId": "incident", "download": map[string]interface{}{"ready": true, "content": report.String()}}}
 	client := &matchingClient{run: map[string]interface{}{"kind": "DRAFT_PREVIEW", "sample": sample, "summary": summary, "reports": reports}}
 	args := map[string]interface{}{"run_id": "run", "report_incident_id": "incident", "include_report_content": true}
-	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "get_security_incident_match_comparison")
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "get_security_incident_match_comparison")
 	if err != nil || result.IsError {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -305,7 +305,7 @@ func TestMatchingApprovals_MapsMethodsAndEveryError(t *testing.T) {
 				if code == "variant_markers_active" {
 					client.result.VariantMarkers = []map[string]interface{}{{"id": "variant", "purl": "pkg:deb/x@1"}}
 				}
-				result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), name)
+				result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), name)
 				if err != nil || result.IsError != (code != "") || !reflect.DeepEqual(client.input, want) {
 					t.Fatalf("%s %s input=%#v result=%#v err=%v", name, code, client.input, result, err)
 				}
@@ -332,14 +332,14 @@ func TestMatchingTools_RejectsBadFilesMissingInputsAndPropagatesErrors(t *testin
 		{"run_security_incident_match_comparison", map[string]interface{}{"confirm": true, "organization_ids": []interface{}{"org"}, "expectations": "/does/not/exist.json"}},
 	} {
 		client := &matchingClient{}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(tt.args), tt.name)
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(tt.args), tt.name)
 		if err != nil || !result.IsError || client.calls != 0 {
 			t.Fatalf("%#v %v calls=%d", result, err, client.calls)
 		}
 	}
 	for _, name := range []string{"run_security_incident_match_comparison", "preview_security_incident_draft_marker", "get_security_incident_match_comparison", "list_security_incident_match_comparisons", "get_security_incident_matching_approvals", "approve_security_incident_match_method", "revoke_security_incident_match_method"} {
 		client := &matchingClient{err: errors.New("GraphQL: permission denied")}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "run_id": "run", "incident_id": "incident", "organization_ids": []interface{}{"org"}, "match_method": "cpe_range"}), name)
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(map[string]interface{}{"confirm": true, "run_id": "run", "incident_id": "incident", "organization_ids": []interface{}{"org"}, "match_method": "cpe_range"}), name)
 		if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "GraphQL: permission denied") {
 			t.Fatalf("%s %#v %v", name, result, err)
 		}
@@ -389,7 +389,7 @@ func TestRunMatchComparison_PreservesAPIErrorsAndUnknownExpectationKeys(t *testi
 		if name == "run_security_incident_match_comparison" {
 			args["expectations"] = []interface{}{map[string]interface{}{"unknown": "preserved"}}
 		}
-		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), name)
+		result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), name)
 		if err != nil || !result.IsError || result.Content[0].(mcpg.TextContent).Text != "invalid_organizations; invalid_expectations: full detail" {
 			t.Fatalf("%#v %v", result, err)
 		}
@@ -416,7 +416,7 @@ func TestMatchingApprovals_IgnoresUnadvertisedArguments(t *testing.T) {
 				"incident_ids": []interface{}{"incident"}, "expectations": []interface{}{},
 				"baseline_date": "2026-12-01", "reviewer": "ignored",
 			}
-			result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), name)
+			result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), name)
 			want := map[string]interface{}{"matchMethod": "PURL"}
 			if name == "approve_security_incident_match_method" {
 				want["runId"] = "run"
@@ -436,7 +436,7 @@ func TestDraftPreview_IgnoresUnadvertisedArguments(t *testing.T) {
 		"expectations": "/does/not/exist.json", "baseline_date": "2026-12-01",
 		"incident_ids": []interface{}{"other"}, "match_method": "cpe", "run_id": "ignored",
 	}
-	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "preview_security_incident_draft_marker")
+	result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "preview_security_incident_draft_marker")
 	want := map[string]interface{}{
 		"organizationIds": []interface{}{"org"}, "inventoryScope": "DIAGNOSTIC", "incidentIds": []string{"incident"},
 		"draftMarker": map[string]interface{}{"purl": "pkg:deb/x", "versionRange": "vers:deb/<2"},
@@ -456,7 +456,7 @@ func TestRunMatchComparison_MapsBOMCSVHeader(t *testing.T) {
 			}
 			client := &matchingClient{result: &api.SecurityIncidentMatchResult{}}
 			args := map[string]interface{}{"confirm": true, "organization_ids": []interface{}{"org"}, "expectations": path}
-			result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), advisoryRequest(args), "run_security_incident_match_comparison")
+			result, err := (&Server{client: client}).handleSecurityIncidentMatching(context.Background(), incidentRequest(args), "run_security_incident_match_comparison")
 			want := map[string]interface{}{"organizationIds": []interface{}{"org"}, "expectations": []interface{}{map[string]interface{}{
 				"incidentId": "incident", "markerId": "marker", "componentId": "component", "expected": "matched",
 			}}}

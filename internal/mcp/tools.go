@@ -3277,9 +3277,9 @@ func getSecurityIncidentMarkerInputsParam(args map[string]interface{}, key strin
 				if !ok {
 					return nil, fmt.Errorf("%s[%d].rule_refs[%d] must be an object", key, i, j)
 				}
-				advisory, _ := ref["advisory_stable_identifier"].(string)
+				vulnerability, _ := ref["vulnerability_stable_identifier"].(string)
 				rule, _ := ref["rule_key"].(string)
-				input.RuleRefs = append(input.RuleRefs, api.SecurityIncidentRuleRefInput{AdvisoryStableIdentifier: advisory, RuleKey: rule})
+				input.RuleRefs = append(input.RuleRefs, api.SecurityIncidentRuleRefInput{VulnerabilityStableIdentifier: vulnerability, RuleKey: rule})
 			}
 		}
 		result = append(result, input)
@@ -3311,7 +3311,7 @@ func formatSecurityIncident(incident *api.SecurityIncident) map[string]interface
 		"markers":            markers,
 		"activeMarkerCount":  activeSecurityIncidentMarkerCount(incident.Markers),
 		"coverageSummary":    incident.CoverageSummary,
-		"advisories":         incident.Advisories,
+		"vulnerabilities":    incident.Vulnerabilities,
 		"creationGate":       incident.CreationGate,
 	}
 
@@ -3341,22 +3341,22 @@ func formatSecurityIncidentUpdate(update *api.SecurityIncidentUpdate) map[string
 
 func formatSecurityIncidentMarker(marker *api.SecurityIncidentMarker) map[string]interface{} {
 	return map[string]interface{}{
-		"versionRange":        marker.VersionRange,
-		"id":                  marker.ID,
-		"markerType":          marker.MarkerType,
-		"purl":                marker.Purl,
-		"cpe":                 marker.Cpe,
-		"componentName":       marker.ComponentName,
-		"componentVersion":    marker.ComponentVersion,
-		"githubUrl":           marker.GithubURL,
-		"active":              marker.Active,
-		"addedAt":             marker.AddedAt,
-		"withdrawnAt":         marker.WithdrawnAt,
-		"artifactIdentifier":  marker.ArtifactIdentifier,
-		"ruleRefs":            marker.RuleRefs,
-		"advisoryIdentifiers": marker.AdvisoryIdentifiers,
-		"evaluable":           marker.Evaluable,
-		"notEvaluableReason":  marker.NotEvaluableReason,
+		"versionRange":             marker.VersionRange,
+		"id":                       marker.ID,
+		"markerType":               marker.MarkerType,
+		"purl":                     marker.Purl,
+		"cpe":                      marker.Cpe,
+		"componentName":            marker.ComponentName,
+		"componentVersion":         marker.ComponentVersion,
+		"githubUrl":                marker.GithubURL,
+		"active":                   marker.Active,
+		"addedAt":                  marker.AddedAt,
+		"withdrawnAt":              marker.WithdrawnAt,
+		"artifactIdentifier":       marker.ArtifactIdentifier,
+		"ruleRefs":                 marker.RuleRefs,
+		"vulnerabilityIdentifiers": marker.VulnerabilityIdentifiers,
+		"evaluable":                marker.Evaluable,
+		"notEvaluableReason":       marker.NotEvaluableReason,
 	}
 }
 

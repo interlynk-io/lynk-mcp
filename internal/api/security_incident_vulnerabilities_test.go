@@ -25,28 +25,28 @@ import (
 	"github.com/interlynk-io/lynk-mcp/internal/graphql"
 )
 
-func TestSecurityIncidentAdvisoryWrites_MapsRelayInputsAndPayloads(t *testing.T) {
+func TestSecurityIncidentVulnerabilityWrites_MapsRelayInputsAndPayloads(t *testing.T) {
 	for _, operation := range []struct {
 		field, inputType string
 		input            map[string]interface{}
-		write            func(*Client, context.Context, map[string]interface{}) (*SecurityIncidentAdvisoryResult, error)
+		write            func(*Client, context.Context, map[string]interface{}) (*SecurityIncidentVulnerabilityResult, error)
 	}{
-		{"saveSecurityIncidentAdvisory", "SaveAdvisoryInput!", map[string]interface{}{"securityIncidentId": "incident", "id": "advisory", "sourceUrl": nil, "identifiers": []string{}}, (*Client).SaveSecurityIncidentAdvisory},
-		{"saveSecurityIncidentRuleRevision", "SaveRuleRevisionInput!", map[string]interface{}{"advisoryId": "advisory", "ruleKey": "binary", "recommendation": nil, "markerIds": []string{}, "supportedMatchMethods": []string{}, "conditions": map[string]interface{}{"sourcePackage": map[string]interface{}{"name": "xz"}}, "fixEvidence": []interface{}{map[string]interface{}{"artifactPurl": "pkg:deb/xz@1", "digest": map[string]interface{}{"alg": "sha256", "value": " AbC "}}}}, (*Client).SaveSecurityIncidentRuleRevision},
+		{"saveSecurityIncidentVulnerability", "SaveVulnerabilityInput!", map[string]interface{}{"securityIncidentId": "incident", "id": "vulnerability", "sourceUrl": nil, "identifiers": []string{}}, (*Client).SaveSecurityIncidentVulnerability},
+		{"saveSecurityIncidentRuleRevision", "SaveRuleRevisionInput!", map[string]interface{}{"vulnerabilityId": "vulnerability", "ruleKey": "binary", "recommendation": nil, "markerIds": []string{}, "supportedMatchMethods": []string{}, "conditions": map[string]interface{}{"sourcePackage": map[string]interface{}{"name": "xz"}}, "fixEvidence": []interface{}{map[string]interface{}{"artifactPurl": "pkg:deb/xz@1", "digest": map[string]interface{}{"alg": "sha256", "value": " AbC "}}}}, (*Client).SaveSecurityIncidentRuleRevision},
 		{"publishSecurityIncidentRuleRevision", "PublishRuleRevisionInput!", map[string]interface{}{"revisionId": "revision", "ruleEvidence": true, "markerRelevance": true, "matchMethods": true, "coverageLimits": true}, (*Client).PublishSecurityIncidentRuleRevision},
 	} {
 		t.Run(operation.field, func(t *testing.T) {
 			for _, failed := range []bool{false, true} {
-				payload := `{"advisory":{"id":"advisory","sourceUrl":null},"revision":{"id":"revision","conditions":{"source_package":{"name":"xz"}},"fixEvidence":[{"artifact_purl":"pkg:deb/xz@1"}],"published":true,"supportedMatchMethods":["purl_range"]},"coverageSummary":[{"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"],"validatedIndicatorCount":1}],"errors":[]}`
+				payload := `{"vulnerability":{"id":"vulnerability","sourceUrl":null},"revision":{"id":"revision","conditions":{"source_package":{"name":"xz"}},"fixEvidence":[{"artifact_purl":"pkg:deb/xz@1"}],"published":true,"supportedMatchMethods":["purl_range"]},"coverageSummary":[{"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"],"validatedIndicatorCount":1}],"errors":[]}`
 				if failed {
-					payload = `{"advisory":null,"revision":null,"coverageSummary":null,"errors":["reviewer_missing","stale_markers:a,b","newer_revision_exists","Fix evidence digest missing or invalid"]}`
+					payload = `{"vulnerability":null,"revision":null,"coverageSummary":null,"errors":["reviewer_missing","stale_markers:a,b","newer_revision_exists","Fix evidence digest missing or invalid"]}`
 				}
 				gql := &fakeGraphQLExecutor{pages: []string{`{"` + operation.field + `":` + payload + `}`}}
 				result, err := operation.write(&Client{gql: gql}, context.Background(), operation.input)
 				if err != nil {
 					t.Fatal(err)
 				}
-				var want SecurityIncidentAdvisoryResult
+				var want SecurityIncidentVulnerabilityResult
 				if err := json.Unmarshal([]byte(payload), &want); err != nil {
 					t.Fatal(err)
 				}
@@ -62,9 +62,9 @@ func TestSecurityIncidentAdvisoryWrites_MapsRelayInputsAndPayloads(t *testing.T)
 						t.Errorf("query missing %q: %s", selection, query)
 					}
 				}
-				fields := []string{"advisory", "stableIdentifier", "identifiers", "title", "sourceUrl"}
-				if operation.field != "saveSecurityIncidentAdvisory" {
-					fields = append(strings.Fields("revision id ruleKey revisionNumber published evidence confirmationReference exposure confidence conditions fixEvidence recommendationKind recommendation supportedMatchMethods coverageLimits markerIds createdAt createdById reviewedAt reviewedById advisorySnapshot"), "reviewedBy { id }")
+				fields := []string{"vulnerability", "stableIdentifier", "identifiers", "title", "sourceUrl"}
+				if operation.field != "saveSecurityIncidentVulnerability" {
+					fields = append(strings.Fields("revision id ruleKey revisionNumber published evidence confirmationReference exposure confidence conditions fixEvidence recommendationKind recommendation supportedMatchMethods coverageLimits markerIds createdAt createdById reviewedAt reviewedById vulnerabilitySnapshot"), "reviewedBy { id }")
 				}
 				if operation.field == "publishSecurityIncidentRuleRevision" {
 					fields = append(fields, strings.Fields("coverageSummary stableIdentifier identifiers title sourceUrl ruleRevisionId validatedIndicatorCount")...)
@@ -79,10 +79,10 @@ func TestSecurityIncidentAdvisoryWrites_MapsRelayInputsAndPayloads(t *testing.T)
 	}
 }
 
-func TestSecurityIncidentAdvisoryWrites_PropagatesGraphQLErrors(t *testing.T) {
+func TestSecurityIncidentVulnerabilityWrites_PropagatesGraphQLErrors(t *testing.T) {
 	want := errors.New("GraphQL: permission denied")
 	client := &Client{gql: errGraphQLExecutor{err: want}}
-	for _, write := range []func(context.Context, map[string]interface{}) (*SecurityIncidentAdvisoryResult, error){client.SaveSecurityIncidentAdvisory, client.SaveSecurityIncidentRuleRevision, client.PublishSecurityIncidentRuleRevision} {
+	for _, write := range []func(context.Context, map[string]interface{}) (*SecurityIncidentVulnerabilityResult, error){client.SaveSecurityIncidentVulnerability, client.SaveSecurityIncidentRuleRevision, client.PublishSecurityIncidentRuleRevision} {
 		if _, err := write(context.Background(), nil); !errors.Is(err, want) {
 			t.Fatalf("error = %v", err)
 		}
@@ -97,7 +97,7 @@ func TestSecurityIncidentRuleRevision_PreservesIndicatorMethodsAndMismatch(t *te
 		}
 		gql := &fakeGraphQLExecutor{pages: []string{string(payload), `{"publishSecurityIncidentRuleRevision":{"errors":["match_methods_mismatch"]}}`}}
 		client := &Client{gql: gql}
-		input := map[string]interface{}{"advisoryId": "advisory", "ruleKey": "binary", "supportedMatchMethods": methods}
+		input := map[string]interface{}{"vulnerabilityId": "vulnerability", "ruleKey": "binary", "supportedMatchMethods": methods}
 		result, err := client.SaveSecurityIncidentRuleRevision(context.Background(), input)
 		if err != nil {
 			t.Fatal(err)
@@ -118,9 +118,9 @@ func TestSecurityIncidentRuleRevision_PreservesIndicatorMethodsAndMismatch(t *te
 
 func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 	artifact := "  SHA256:AbC\n"
-	input := []SecurityIncidentMarkerInput{{MarkerType: "component_identity", ArtifactIdentifier: &artifact, RuleRefs: []SecurityIncidentRuleRefInput{{AdvisoryStableIdentifier: "operator/id;100%", RuleKey: "binary"}}}}
+	input := []SecurityIncidentMarkerInput{{MarkerType: "component_identity", ArtifactIdentifier: &artifact, RuleRefs: []SecurityIncidentRuleRefInput{{VulnerabilityStableIdentifier: "operator/id;100%", RuleKey: "binary"}}}}
 	for _, payload := range []string{
-		`{"markers":[{"id":"marker","artifactIdentifier":"  SHA256:AbC\n","ruleRefs":[{"advisory_stable_identifier":"operator/id;100%","rule_key":"binary"}],"advisoryIdentifiers":["CVE-1"],"evaluable":false,"notEvaluableReason":"unsupported"}],"errors":[]}`,
+		`{"markers":[{"id":"marker","artifactIdentifier":"  SHA256:AbC\n","ruleRefs":[{"vulnerability_stable_identifier":"operator/id;100%","rule_key":"binary"}],"vulnerabilityIdentifiers":["CVE-1"],"evaluable":false,"notEvaluableReason":"unsupported"}],"errors":[]}`,
 		`{"markers":null,"errors":["unknown_rule_ref"]}`,
 	} {
 		gql := &fakeGraphQLExecutor{pages: []string{`{"addSecurityIncidentMarkers":` + payload + `}`}}
@@ -134,11 +134,11 @@ func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 			t.Fatal(err)
 		}
 		marker := variables["markers"].([]interface{})[0].(map[string]interface{})
-		want := map[string]interface{}{"markerType": "component_identity", "artifactIdentifier": artifact, "ruleRefs": []interface{}{map[string]interface{}{"advisoryStableIdentifier": "operator/id;100%", "ruleKey": "binary"}}}
+		want := map[string]interface{}{"markerType": "component_identity", "artifactIdentifier": artifact, "ruleRefs": []interface{}{map[string]interface{}{"vulnerabilityStableIdentifier": "operator/id;100%", "ruleKey": "binary"}}}
 		if variables["securityIncidentId"] != "incident" || !reflect.DeepEqual(marker, want) {
 			t.Fatalf("variables = %#v", variables)
 		}
-		for _, field := range []string{"cpe", "artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
+		for _, field := range []string{"cpe", "artifactIdentifier", "ruleRefs", "vulnerabilityIdentifiers", "evaluable", "notEvaluableReason"} {
 			if !strings.Contains(gql.queries[0], field) {
 				t.Errorf("query omits %s", field)
 			}
@@ -147,7 +147,7 @@ func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 			if !reflect.DeepEqual(result.Errors, []string{"unknown_rule_ref"}) || len(result.Markers) != 0 {
 				t.Fatalf("result = %#v", result)
 			}
-		} else if m := result.Markers[0]; m.ArtifactIdentifier == nil || *m.ArtifactIdentifier != artifact || m.Evaluable || m.NotEvaluableReason == nil || *m.NotEvaluableReason != "unsupported" || !reflect.DeepEqual(m.AdvisoryIdentifiers, []string{"CVE-1"}) || m.RuleRefs.([]interface{})[0].(map[string]interface{})["rule_key"] != "binary" {
+		} else if m := result.Markers[0]; m.ArtifactIdentifier == nil || *m.ArtifactIdentifier != artifact || m.Evaluable || m.NotEvaluableReason == nil || *m.NotEvaluableReason != "unsupported" || !reflect.DeepEqual(m.VulnerabilityIdentifiers, []string{"CVE-1"}) || m.RuleRefs.([]interface{})[0].(map[string]interface{})["rule_key"] != "binary" {
 			t.Fatalf("saved marker = %#v", m)
 		}
 	}
@@ -155,9 +155,9 @@ func TestAddSecurityIncidentMarkers_MapsRuleLinksAndArtifact(t *testing.T) {
 
 func TestGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 	for _, operator := range []bool{true, false} {
-		payload := `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"]}],"advisories":[],"creationGate":null,"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":null,"advisoryIdentifiers":[],"evaluable":true,"notEvaluableReason":null}]}`
+		payload := `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"]}],"vulnerabilities":[],"creationGate":null,"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":null,"vulnerabilityIdentifiers":[],"evaluable":true,"notEvaluableReason":null}]}`
 		if operator {
-			payload = `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"]}],"creationGate":{"allowed":true},"advisories":[{"rules":[{"key":"binary","creationGate":{"allowed":true},"latestRevision":{"published":true,"supportedMatchMethods":["purl_range"]},"publishedRevision":{"id":"reviewed","supportedMatchMethods":["purl_range"]},"revisions":[{"id":"reviewed","supportedMatchMethods":["purl_range"]}]}]}],"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":[{"advisory_stable_identifier":"CVE-1","rule_key":"binary"}],"advisoryIdentifiers":["CVE-1"],"evaluable":true,"notEvaluableReason":null}]}`
+			payload = `{"coverageSummary":[{"conditions":{"source_package":{"name":"xz"}},"ruleKey":"binary","supportedMatchMethods":["cpe","purl","purl_range"]}],"creationGate":{"allowed":true},"vulnerabilities":[{"rules":[{"key":"binary","creationGate":{"allowed":true},"latestRevision":{"published":true,"supportedMatchMethods":["purl_range"]},"publishedRevision":{"id":"reviewed","supportedMatchMethods":["purl_range"]},"revisions":[{"id":"reviewed","supportedMatchMethods":["purl_range"]}]}]}],"markers":[{"id":"marker","artifactIdentifier":" exact ","ruleRefs":[{"vulnerability_stable_identifier":"CVE-1","rule_key":"binary"}],"vulnerabilityIdentifiers":["CVE-1"],"evaluable":true,"notEvaluableReason":null}]}`
 		}
 		gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":` + payload + `}`}}
 		client := &Client{gql: gql}
@@ -169,7 +169,7 @@ func TestGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 		if err := json.Unmarshal([]byte(payload), &raw); err != nil {
 			t.Fatal(err)
 		}
-		for key, value := range map[string]interface{}{"coverageSummary": incident.CoverageSummary, "advisories": incident.Advisories, "creationGate": incident.CreationGate} {
+		for key, value := range map[string]interface{}{"coverageSummary": incident.CoverageSummary, "vulnerabilities": incident.Vulnerabilities, "creationGate": incident.CreationGate} {
 			encoded, _ := json.Marshal(value)
 			var normalized interface{}
 			if err := json.Unmarshal(encoded, &normalized); err != nil {
@@ -183,11 +183,11 @@ func TestGetSecurityIncident_PreservesOperatorAndCustomerShapes(t *testing.T) {
 		if marker.ArtifactIdentifier == nil || *marker.ArtifactIdentifier != " exact " || !marker.Evaluable || marker.NotEvaluableReason != nil {
 			t.Fatalf("marker = %#v", marker)
 		}
-		if operator != (marker.RuleRefs != nil) || operator != (len(marker.AdvisoryIdentifiers) != 0) {
+		if operator != (marker.RuleRefs != nil) || operator != (len(marker.VulnerabilityIdentifiers) != 0) {
 			t.Fatalf("visibility = %#v", marker)
 		}
 		for _, query := range gql.queries {
-			for _, field := range []string{"coverageSummary", "conditions", "creationGate", "advisories", "rules", "latestRevision", "publishedRevision", "revisions", "evidence", "reviewedBy { id }", "artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
+			for _, field := range []string{"coverageSummary", "conditions", "creationGate", "vulnerabilities", "rules", "latestRevision", "publishedRevision", "revisions", "evidence", "reviewedBy { id }", "artifactIdentifier", "ruleRefs", "vulnerabilityIdentifiers", "evaluable", "notEvaluableReason"} {
 				if !strings.Contains(query, field) {
 					t.Errorf("query omits %s", field)
 				}
@@ -206,12 +206,12 @@ func TestSecurityIncidentQueries_ScopesReviewFieldsToDetail(t *testing.T) {
 		"archive": graphql.SecurityIncidentArchiveMutation,
 		"rerun":   graphql.SecurityIncidentRerunImpactScanMutation,
 	} {
-		for _, field := range []string{"coverageSummary", "creationGate", "advisories", "latestRevision", "publishedRevision", "revisions"} {
+		for _, field := range []string{"coverageSummary", "creationGate", "vulnerabilities", "latestRevision", "publishedRevision", "revisions"} {
 			if strings.Contains(query, field) {
 				t.Errorf("%s unexpectedly selects %s", name, field)
 			}
 		}
-		for _, field := range []string{"cpe", "artifactIdentifier", "ruleRefs", "advisoryIdentifiers", "evaluable", "notEvaluableReason"} {
+		for _, field := range []string{"cpe", "artifactIdentifier", "ruleRefs", "vulnerabilityIdentifiers", "evaluable", "notEvaluableReason"} {
 			if !strings.Contains(query, field) {
 				t.Errorf("%s omits shared marker field %s", name, field)
 			}

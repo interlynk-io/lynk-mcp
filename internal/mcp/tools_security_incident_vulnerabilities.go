@@ -24,13 +24,13 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-var advisoryInputFields = map[string]string{
+var vulnerabilityInputFields = map[string]string{
 	"security_incident_id": "securityIncidentId", "id": "id", "stable_identifier": "stableIdentifier",
 	"identifiers": "identifiers", "title": "title", "source_url": "sourceUrl",
 }
 
 var ruleRevisionInputFields = map[string]string{
-	"advisory_id": "advisoryId", "rule_key": "ruleKey", "evidence": "evidence",
+	"vulnerability_id": "vulnerabilityId", "rule_key": "ruleKey", "evidence": "evidence",
 	"confirmation_reference": "confirmationReference", "exposure": "exposure", "confidence": "confidence",
 	"conditions": "conditions", "fix_evidence": "fixEvidence", "recommendation_kind": "recommendationKind",
 	"recommendation": "recommendation", "supported_match_methods": "supportedMatchMethods",
@@ -43,22 +43,22 @@ var publishRevisionInputFields = map[string]string{
 	"match_methods": "matchMethods", "coverage_limits": "coverageLimits",
 }
 
-func (s *Server) registerSecurityIncidentAdvisoryTools() {
-	s.mcp.AddTool(mcp.NewToolWithRawSchema("save_security_incident_advisory",
-		"Create or edit an incident advisory. Requires operator manage permission and confirm=true. Omit id to create; stable_identifier is immutable. Omitted fields stay unchanged; explicit null clears nullable content. API validation errors are returned in full.",
-		advisoryToolSchema(advisoryInputFields, []string{"security_incident_id"}),
-	), s.handleSaveSecurityIncidentAdvisory)
+func (s *Server) registerSecurityIncidentVulnerabilityTools() {
+	s.mcp.AddTool(mcp.NewToolWithRawSchema("save_security_incident_vulnerability",
+		"Create or edit an incident vulnerability. source_url points to the source advisory. Requires operator manage permission and confirm=true. Omit id to create; stable_identifier is immutable. Omitted fields stay unchanged; explicit null clears nullable content. API validation errors are returned in full.",
+		incidentWriteToolSchema(vulnerabilityInputFields, []string{"security_incident_id"}),
+	), s.handleSaveSecurityIncidentVulnerability)
 	s.mcp.AddTool(mcp.NewToolWithRawSchema("save_security_incident_rule_revision",
-		"Save an advisory rule. Requires operator manage permission and confirm=true. A changed save appends a draft; an unchanged save returns the existing revision. Omitted content inherits the latest revision; null clears nullable content and empty arrays clear lists. marker_ids replaces membership; add_marker_ids appends. To withdraw, save marker_ids: [] and supported_match_methods: [], then publish with evidence and coverage limits. First saves require evidence, exposure and confidence. Conditions depending on another installed component return running_on_unsupported and belong in coverage limits. Validation stays in the API.",
-		advisoryToolSchema(ruleRevisionInputFields, []string{"advisory_id", "rule_key"}),
+		"Save an incident vulnerability rule. Requires operator manage permission and confirm=true. A changed save appends a draft; an unchanged save returns the existing revision. Omitted content inherits the latest revision; null clears nullable content and empty arrays clear lists. marker_ids replaces membership; add_marker_ids appends. To withdraw, save marker_ids: [] and supported_match_methods: [], then publish with evidence and coverage limits. First saves require evidence, exposure and confidence. Conditions depending on another installed component return running_on_unsupported and belong in coverage limits. Validation stays in the API.",
+		incidentWriteToolSchema(ruleRevisionInputFields, []string{"vulnerability_id", "rule_key"}),
 	), s.handleSaveSecurityIncidentRuleRevision)
 	s.mcp.AddTool(mcp.NewToolWithRawSchema("publish_security_incident_rule_revision",
 		"Review and publish the latest rule draft using revision_id. Requires operator manage permission, an attributable reviewer, confirm=true and four explicit true attestations: rule_evidence, marker_relevance, match_methods and coverage_limits. A new or edited revision linking a broad range also requires a recorded dry-run review and range_dry_run_reviewed=true or returns range_dry_run_review_missing. For a broad range, run preview_security_incident_draft_marker and read its report before passing range_dry_run_reviewed: true. For CPE ranges, only the revision being published counts. Every entry in its nonempty conditions.distros must identify a specific release and the range must be exact or upper-bounded to skip this extra review. An open upper tail is always broad. Debian ranges use the PURL distro qualifier. Review edited broad revisions again. Publication returns the reviewed revision and coverageSummary. API review errors are returned in full. Reviewed withdrawals require evidence and coverage limits and omit the rule from coverage.",
-		advisoryToolSchema(publishRevisionInputFields, []string{"revision_id", "rule_evidence", "marker_relevance", "match_methods", "coverage_limits"}),
+		incidentWriteToolSchema(publishRevisionInputFields, []string{"revision_id", "rule_evidence", "marker_relevance", "match_methods", "coverage_limits"}),
 	), s.handlePublishSecurityIncidentRuleRevision)
 }
 
-func advisoryToolSchema(fields map[string]string, required []string) json.RawMessage {
+func incidentWriteToolSchema(fields map[string]string, required []string) json.RawMessage {
 	properties := map[string]interface{}{"confirm": map[string]interface{}{"type": "boolean", "description": "Must be true to write"}}
 	for name := range fields {
 		properties[name] = map[string]interface{}{"type": []string{"string", "null"}}
@@ -100,7 +100,7 @@ func advisoryToolSchema(fields map[string]string, required []string) json.RawMes
 		}
 	}
 	for _, name := range required {
-		if name == "security_incident_id" || name == "advisory_id" || name == "rule_key" || name == "revision_id" {
+		if name == "security_incident_id" || name == "vulnerability_id" || name == "rule_key" || name == "revision_id" {
 			properties[name].(map[string]interface{})["type"] = "string"
 		}
 	}
@@ -109,7 +109,7 @@ func advisoryToolSchema(fields map[string]string, required []string) json.RawMes
 }
 
 // Copy only supplied keys so Relay can distinguish omission from explicit null.
-func mapAdvisoryToolInput(args map[string]interface{}, fields map[string]string) map[string]interface{} {
+func mapIncidentToolInput(args map[string]interface{}, fields map[string]string) map[string]interface{} {
 	input := make(map[string]interface{})
 	for name, target := range fields {
 		if value, exists := args[name]; exists {
@@ -117,13 +117,13 @@ func mapAdvisoryToolInput(args map[string]interface{}, fields map[string]string)
 		}
 	}
 	if conditions, ok := input["conditions"].(map[string]interface{}); ok {
-		input["conditions"] = mapAdvisoryNestedInput(conditions, map[string]string{"source_package": "sourcePackage", "requires_bundled_relationship": "requiresBundledRelationship"})
+		input["conditions"] = mapIncidentNestedInput(conditions, map[string]string{"source_package": "sourcePackage", "requires_bundled_relationship": "requiresBundledRelationship"})
 	}
 	if fixes, ok := input["fixEvidence"].([]interface{}); ok {
 		mapped := make([]interface{}, len(fixes))
 		for i, value := range fixes {
 			if fix, ok := value.(map[string]interface{}); ok {
-				mapped[i] = mapAdvisoryNestedInput(fix, map[string]string{"artifact_purl": "artifactPurl"})
+				mapped[i] = mapIncidentNestedInput(fix, map[string]string{"artifact_purl": "artifactPurl"})
 			} else {
 				mapped[i] = value
 			}
@@ -134,7 +134,7 @@ func mapAdvisoryToolInput(args map[string]interface{}, fields map[string]string)
 }
 
 // Preserve unknown nested keys so GraphQL can reject invalid input shapes.
-func mapAdvisoryNestedInput(args map[string]interface{}, fields map[string]string) map[string]interface{} {
+func mapIncidentNestedInput(args map[string]interface{}, fields map[string]string) map[string]interface{} {
 	input := make(map[string]interface{}, len(args))
 	for name, value := range args {
 		target, mapped := fields[name]
@@ -146,19 +146,19 @@ func mapAdvisoryNestedInput(args map[string]interface{}, fields map[string]strin
 	return input
 }
 
-func (s *Server) handleSaveSecurityIncidentAdvisory(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	return s.handleSecurityIncidentAdvisoryWrite(ctx, request, "save_security_incident_advisory", advisoryInputFields, []string{"security_incident_id"}, s.client.SaveSecurityIncidentAdvisory)
+func (s *Server) handleSaveSecurityIncidentVulnerability(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return s.handleSecurityIncidentVulnerabilityWrite(ctx, request, "save_security_incident_vulnerability", vulnerabilityInputFields, []string{"security_incident_id"}, s.client.SaveSecurityIncidentVulnerability)
 }
 
 func (s *Server) handleSaveSecurityIncidentRuleRevision(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	return s.handleSecurityIncidentAdvisoryWrite(ctx, request, "save_security_incident_rule_revision", ruleRevisionInputFields, []string{"advisory_id", "rule_key"}, s.client.SaveSecurityIncidentRuleRevision)
+	return s.handleSecurityIncidentVulnerabilityWrite(ctx, request, "save_security_incident_rule_revision", ruleRevisionInputFields, []string{"vulnerability_id", "rule_key"}, s.client.SaveSecurityIncidentRuleRevision)
 }
 
 func (s *Server) handlePublishSecurityIncidentRuleRevision(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	return s.handleSecurityIncidentAdvisoryWrite(ctx, request, "publish_security_incident_rule_revision", publishRevisionInputFields, []string{"revision_id"}, s.client.PublishSecurityIncidentRuleRevision)
+	return s.handleSecurityIncidentVulnerabilityWrite(ctx, request, "publish_security_incident_rule_revision", publishRevisionInputFields, []string{"revision_id"}, s.client.PublishSecurityIncidentRuleRevision)
 }
 
-func (s *Server) handleSecurityIncidentAdvisoryWrite(ctx context.Context, request mcp.CallToolRequest, name string, fields map[string]string, required []string, write func(context.Context, map[string]interface{}) (*api.SecurityIncidentAdvisoryResult, error)) (*mcp.CallToolResult, error) {
+func (s *Server) handleSecurityIncidentVulnerabilityWrite(ctx context.Context, request mcp.CallToolRequest, name string, fields map[string]string, required []string, write func(context.Context, map[string]interface{}) (*api.SecurityIncidentVulnerabilityResult, error)) (*mcp.CallToolResult, error) {
 	args := toolArguments(request)
 	if !confirmed(args) {
 		return newToolResultError("Missing required confirmation: confirm must be true for " + name), nil
@@ -175,7 +175,7 @@ func (s *Server) handleSecurityIncidentAdvisoryWrite(ctx context.Context, reques
 			}
 		}
 	}
-	result, err := write(ctx, mapAdvisoryToolInput(args, fields))
+	result, err := write(ctx, mapIncidentToolInput(args, fields))
 	action := strings.ReplaceAll(name, "_", " ")
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to %s: %v", action, err)), nil
@@ -183,11 +183,11 @@ func (s *Server) handleSecurityIncidentAdvisoryWrite(ctx context.Context, reques
 	if len(result.Errors) > 0 {
 		return newToolResultError(fmt.Sprintf("Failed to %s: %s", action, strings.Join(result.Errors, "; "))), nil
 	}
-	if name == "save_security_incident_advisory" {
-		if result.Advisory == nil {
-			return newToolResultError("Failed to " + action + ": API returned no advisory"), nil
+	if name == "save_security_incident_vulnerability" {
+		if result.Vulnerability == nil {
+			return newToolResultError("Failed to " + action + ": API returned no vulnerability"), nil
 		}
-		return formatResult(map[string]interface{}{"advisory": result.Advisory})
+		return formatResult(map[string]interface{}{"vulnerability": result.Vulnerability})
 	}
 	if result.Revision == nil {
 		return newToolResultError("Failed to " + action + ": API returned no revision"), nil

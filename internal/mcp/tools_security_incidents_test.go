@@ -126,7 +126,7 @@ func TestSecurityIncidentTools_FirstSeenVariables(t *testing.T) {
 					})
 
 					server := NewServer(api.NewClient("http://example.invalid", "", time.Second), nil)
-					result, err := server.mcp.GetTool(operation.tool).Handler(context.Background(), advisoryRequest(args))
+					result, err := server.mcp.GetTool(operation.tool).Handler(context.Background(), incidentRequest(args))
 					if err != nil || result == nil {
 						t.Fatalf("result=%#v err=%v", result, err)
 					}
@@ -168,7 +168,7 @@ func TestSecurityIncidentTools_FirstSeenVariables(t *testing.T) {
 func TestHandleAddSecurityIncidentMarkers_PreservesVersionRangeErrors(t *testing.T) {
 	message := `Version range version_range_unparseable. Leading = in constraint "=1"; write exact versions without =. Example: vers:deb/>=1.0|<2.0.`
 	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Errors: []string{message, "second complete error"}}}
-	request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:deb/debian/openssl?distro=bookworm", "version_range": "vers:deb/=1"}}})
+	request := incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:deb/debian/openssl?distro=bookworm", "version_range": "vers:deb/=1"}}})
 	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
 	if err != nil || !result.IsError || result.Content[0].(mcpg.TextContent).Text != "Failed to add security incident markers: "+message+"; second complete error" {
 		t.Fatalf("result=%#v err=%v", result, err)
@@ -184,11 +184,11 @@ func TestHandlePublishSecurityIncidentRuleRevision_PreservesRangeReview(t *testi
 				args["range_dry_run_reviewed"] = attestation
 				want["rangeDryRunReviewed"] = attestation
 			}
-			client := &advisoryClient{result: &api.SecurityIncidentAdvisoryResult{Revision: map[string]interface{}{"id": "revision"}}}
+			client := &incidentVulnerabilityClient{result: &api.SecurityIncidentVulnerabilityResult{Revision: map[string]interface{}{"id": "revision"}}}
 			if message != "" {
 				client.result.Errors = []string{message, "second complete error"}
 			}
-			result, err := (&Server{client: client}).handlePublishSecurityIncidentRuleRevision(context.Background(), advisoryRequest(args))
+			result, err := (&Server{client: client}).handlePublishSecurityIncidentRuleRevision(context.Background(), incidentRequest(args))
 			if err != nil || !reflect.DeepEqual(client.input, want) || result.IsError != (message != "") {
 				t.Fatalf("input=%#v result=%#v err=%v", client.input, result, err)
 			}
@@ -264,7 +264,7 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpe(t *testing.T) {
 			}
 			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{{Cpe: want.Cpe, Evaluable: true}}}}
 			args := map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}
-			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), incidentRequest(args))
 			if err != nil || result.IsError || !reflect.DeepEqual(client.addIncidentMarkersInput, []api.SecurityIncidentMarkerInput{want}) {
 				t.Fatalf("input=%#v result=%#v err=%v", client.addIncidentMarkersInput, result, err)
 			}
@@ -278,7 +278,7 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpe(t *testing.T) {
 			}
 			for _, confirm := range []interface{}{nil, false, "true"} {
 				args["confirm"] = confirm
-				guarded, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+				guarded, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), incidentRequest(args))
 				if err != nil || !guarded.IsError || client.addIncidentMarkersCalls != 1 {
 					t.Fatalf("confirm=%v allowed write", confirm)
 				}
@@ -295,7 +295,7 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpeRange(t *testing.T) {
 	}}
 	marker := map[string]interface{}{"marker_type": "component_identity", "cpe": cpe, "version_range": raw}
 	args := map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}
-	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), incidentRequest(args))
 	want := []api.SecurityIncidentMarkerInput{{MarkerType: "component_identity", Cpe: &cpe, VersionRange: &raw}}
 	if err != nil || result.IsError || !reflect.DeepEqual(client.addIncidentMarkersInput, want) {
 		t.Fatalf("input=%#v result=%#v err=%v", client.addIncidentMarkersInput, result, err)
@@ -308,7 +308,7 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpeRange(t *testing.T) {
 
 func TestHandleAddSecurityIncidentMarkers_QualifiesCpeScanBehavior(t *testing.T) {
 	client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
-	request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "cpe": "cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*"}}})
+	request := incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "cpe": "cpe:2.3:a:vendor:product:1.2.3:*:*:*:*:*:*:*"}}})
 	result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
 	if err != nil || result.IsError {
 		t.Fatalf("result=%#v err=%v", result, err)
@@ -332,7 +332,7 @@ func TestHandleAddSecurityIncidentMarkers_ChecksCpeType(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
-			request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{
+			request := incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{
 				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/first@1"},
 				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/second@1", "cpe": tt.value},
 			}})
@@ -404,14 +404,14 @@ func TestSecurityIncidentHandlers_ReturnNullableCpeAndEvaluability(t *testing.T)
 				var err error
 				switch operation {
 				case "incident":
-					client := &advisoryClient{incident: &api.SecurityIncident{Markers: []api.SecurityIncidentMarker{marker}}}
-					result, err = (&Server{client: client}).handleGetSecurityIncident(context.Background(), advisoryRequest(map[string]interface{}{"id": "incident"}))
+					client := &incidentVulnerabilityClient{incident: &api.SecurityIncident{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleGetSecurityIncident(context.Background(), incidentRequest(map[string]interface{}{"id": "incident"}))
 				case "add":
 					client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
 					result, err = (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), addIncidentMarkersRequest("pkg:npm/foo@1"))
 				case "withdraw":
 					client := &fakeLynkClient{withdrawMarkersResult: &api.SecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
-					result, err = (&Server{client: client}).handleWithdrawSecurityIncidentMarkers(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "marker_ids": []interface{}{"marker"}}))
+					result, err = (&Server{client: client}).handleWithdrawSecurityIncidentMarkers(context.Background(), incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "marker_ids": []interface{}{"marker"}}))
 				}
 				if err != nil || result.IsError {
 					t.Fatalf("%s result=%#v err=%v", operation, result, err)
@@ -572,7 +572,7 @@ func TestHandleAddSecurityIncidentMarkers_PreservesCpeValidationErrors(t *testin
 	}
 	for _, message := range messages {
 		client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Errors: []string{message, "second complete error"}}}
-		request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "cpe": "", "purl": "pkg:npm/foo@1", "component_name": "foo", "component_version": "1"}}})
+		request := incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{map[string]interface{}{"marker_type": "component_identity", "cpe": "", "purl": "pkg:npm/foo@1", "component_name": "foo", "component_version": "1"}}})
 		result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), request)
 		want := "Failed to add security incident markers: " + message + "; second complete error"
 		if err != nil || !result.IsError || result.Content[0].(mcpg.TextContent).Text != want {
@@ -601,7 +601,7 @@ func TestHandleAddSecurityIncidentMarkers_PreservesVersionRange(t *testing.T) {
 			}
 			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{{VersionRange: savedRange, Evaluable: true}}}}
 			args := map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}
-			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), incidentRequest(args))
 			if err != nil || result.IsError || !reflect.DeepEqual(client.addIncidentMarkersInput, []api.SecurityIncidentMarkerInput{want}) {
 				t.Fatalf("input=%#v result=%#v err=%v", client.addIncidentMarkersInput, result, err)
 			}
@@ -618,7 +618,7 @@ func TestHandleAddSecurityIncidentMarkers_PreservesVersionRange(t *testing.T) {
 			}
 			for _, confirm := range []interface{}{nil, false, "true"} {
 				args["confirm"] = confirm
-				guarded, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(args))
+				guarded, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), incidentRequest(args))
 				if err != nil || !guarded.IsError || client.addIncidentMarkersCalls != 1 {
 					t.Fatalf("confirm=%v allowed write", confirm)
 				}
@@ -645,7 +645,7 @@ func TestHandleAddSecurityIncidentMarkers_AcceptsVersionRangeAlias(t *testing.T)
 				marker[key] = value
 			}
 			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
-			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}))
+			result, err := (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{marker}}))
 			if err != nil || result.IsError || client.addIncidentMarkersCalls != 1 {
 				t.Fatalf("result=%#v err=%v calls=%d", result, err, client.addIncidentMarkersCalls)
 			}
@@ -671,14 +671,14 @@ func TestSecurityIncidentHandlers_ReturnNullableVersionRangeAndEvaluability(t *t
 				var err error
 				switch operation {
 				case "incident":
-					client := &advisoryClient{incident: &api.SecurityIncident{Markers: []api.SecurityIncidentMarker{marker}}}
-					result, err = (&Server{client: client}).handleGetSecurityIncident(context.Background(), advisoryRequest(map[string]interface{}{"id": "incident"}))
+					client := &incidentVulnerabilityClient{incident: &api.SecurityIncident{Markers: []api.SecurityIncidentMarker{marker}}}
+					result, err = (&Server{client: client}).handleGetSecurityIncident(context.Background(), incidentRequest(map[string]interface{}{"id": "incident"}))
 				case "add":
 					client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
 					result, err = (&Server{client: client}).handleAddSecurityIncidentMarkers(context.Background(), addIncidentMarkersRequest("pkg:npm/foo@1"))
 				case "withdraw":
 					client := &fakeLynkClient{withdrawMarkersResult: &api.SecurityIncidentMarkersResult{Markers: []api.SecurityIncidentMarker{marker}}}
-					result, err = (&Server{client: client}).handleWithdrawSecurityIncidentMarkers(context.Background(), advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "marker_ids": []interface{}{"marker"}}))
+					result, err = (&Server{client: client}).handleWithdrawSecurityIncidentMarkers(context.Background(), incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "marker_ids": []interface{}{"marker"}}))
 				}
 				if err != nil || result.IsError {
 					t.Fatalf("%s result=%#v err=%v", operation, result, err)
@@ -716,7 +716,7 @@ func TestHandleAddSecurityIncidentMarkers_ChecksVersionRangeType(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &fakeLynkClient{addIncidentMarkersResult: &api.AddSecurityIncidentMarkersResult{}}
-			request := advisoryRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{
+			request := incidentRequest(map[string]interface{}{"confirm": true, "security_incident_id": "incident", "markers": []interface{}{
 				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/first@1"},
 				map[string]interface{}{"marker_type": "component_identity", "purl": "pkg:npm/second@1", "version_range": tt.value},
 			}})
@@ -785,7 +785,7 @@ func TestSecurityIncident_CloseRequiresConfirmation(t *testing.T) {
 		if value != nil {
 			args["confirm"] = value
 		}
-		result, err := s.handleCloseSecurityIncidentInvestigation(context.Background(), advisoryRequest(args))
+		result, err := s.handleCloseSecurityIncidentInvestigation(context.Background(), incidentRequest(args))
 		if err != nil || result.IsError != (value != true) || (value != true && c.calls != 0) {
 			t.Fatalf("confirm=%v calls=%d result=%v", value, c.calls, result)
 		}
@@ -812,7 +812,7 @@ func TestSecurityIncident_ReviewItems(t *testing.T) {
 	for _, items := range []string{"[]", events} {
 		want := `{"id":"i","findingReviewItems":` + items + `}`
 		s := incidentResponse(t, `{"data":{"securityIncident":`+want+`}}`)
-		result, err := s.handleGetSecurityIncidentReviewItems(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i"}))
+		result, err := s.handleGetSecurityIncidentReviewItems(context.Background(), incidentRequest(map[string]interface{}{"incident_id": "i"}))
 		if err != nil || result.IsError {
 			t.Fatal(result, err)
 		}
@@ -822,7 +822,7 @@ func TestSecurityIncident_ReviewItems(t *testing.T) {
 		}
 	}
 	for body, message := range map[string]string{`{"data":{"securityIncident":null}}`: "not found", `{"errors":[{"message":"operator denied"}]}`: "operator denied"} {
-		result, err := incidentResponse(t, body).handleGetSecurityIncidentReviewItems(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i"}))
+		result, err := incidentResponse(t, body).handleGetSecurityIncidentReviewItems(context.Background(), incidentRequest(map[string]interface{}{"incident_id": "i"}))
 		if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, message) {
 			t.Fatal(result, err)
 		}
@@ -830,7 +830,7 @@ func TestSecurityIncident_ReviewItems(t *testing.T) {
 }
 
 func TestSecurityIncident_CloseResponses(t *testing.T) {
-	req := advisoryRequest(map[string]interface{}{"incident_id": "i", "disposition": "accepted_risk", "evidence": "proof", "confirm": true})
+	req := incidentRequest(map[string]interface{}{"incident_id": "i", "disposition": "accepted_risk", "evidence": "proof", "confirm": true})
 	for _, message := range []string{"Not authorized", "Investigation already closed", "Investigation not applicable", "Disposition and evidence are required", "customer denied"} {
 		body := `{"data":{"closeSecurityIncidentInvestigation":{"investigation":null,"errors":["` + message + `","second"]}}}`
 		if message == "customer denied" {
@@ -859,7 +859,7 @@ func TestSecurityIncident_CloseResponses(t *testing.T) {
 }
 
 func TestSecurityIncident_DetailAndFindingOutput(t *testing.T) {
-	req := advisoryRequest(map[string]interface{}{"id": "i"})
+	req := incidentRequest(map[string]interface{}{"id": "i"})
 	for _, status := range []string{"", "NOT_APPLICABLE", "OPEN", "CLOSED"} {
 		state := "null"
 		if status != "" {
@@ -923,14 +923,14 @@ func TestSecurityIncident_CreationConfirmation(t *testing.T) {
 			if v != nil {
 				args["confirm"] = v
 			}
-			result, err := call(context.Background(), advisoryRequest(args))
+			result, err := call(context.Background(), incidentRequest(args))
 			if err != nil || !result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "confirm") {
 				t.Fatal(result, err)
 			}
 		}
 	}
 	for _, args := range []map[string]interface{}{{"confirm": true, "incident_id": "i"}, {"confirm": true, "dry_run_scan_id": "s"}} {
-		result, err := s.handleApproveSecurityIncidentCreation(context.Background(), advisoryRequest(args))
+		result, err := s.handleApproveSecurityIncidentCreation(context.Background(), incidentRequest(args))
 		if err != nil || !result.IsError {
 			t.Fatal(result, err)
 		}
@@ -943,7 +943,7 @@ func TestSecurityIncident_CreationApproval(t *testing.T) {
 	for _, approval := range []string{"null", active, revoked} {
 		want := `{"id":"i","creationApproval":` + approval + `}`
 		s := incidentResponse(t, `{"data":{"securityIncident":`+want+`}}`)
-		result, err := s.handleGetSecurityIncidentCreationApproval(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i"}))
+		result, err := s.handleGetSecurityIncidentCreationApproval(context.Background(), incidentRequest(map[string]interface{}{"incident_id": "i"}))
 		if err != nil || result.IsError {
 			t.Fatal(result, err)
 		}
@@ -977,7 +977,7 @@ func TestSecurityIncident_CreationApproval(t *testing.T) {
 		if tc.field == "revokeSecurityIncidentCreation" {
 			call = s.handleRevokeSecurityIncidentCreation
 		}
-		result, err := call(context.Background(), advisoryRequest(args))
+		result, err := call(context.Background(), incidentRequest(args))
 		if err != nil || result.IsError || !strings.Contains(result.Content[0].(mcpg.TextContent).Text, "approvedAt") {
 			t.Fatal(result, err)
 		}
@@ -985,7 +985,7 @@ func TestSecurityIncident_CreationApproval(t *testing.T) {
 }
 
 func TestSecurityIncident_CreationErrors(t *testing.T) {
-	req := advisoryRequest(map[string]interface{}{"incident_id": "i", "dry_run_scan_id": "s", "confirm": true})
+	req := incidentRequest(map[string]interface{}{"incident_id": "i", "dry_run_scan_id": "s", "confirm": true})
 	for _, tc := range []struct{ op, body, message string }{
 		{"read", `{"data":{"securityIncident":null}}`, "not found"},
 		{"read", `{"errors":[{"message":"operator denied"}]}`, "operator denied"},
@@ -1030,7 +1030,7 @@ func TestSecurityIncident_DryRunScanID(t *testing.T) {
 			}))
 			t.Cleanup(mock.Close)
 			s := &Server{client: api.NewClient(mock.URL, "lynk_test_mock", 2*time.Second)}
-			result, err := s.handleGetSecurityIncidentDryRunResult(context.Background(), advisoryRequest(map[string]interface{}{"incident_id": "i", "org_id": org}))
+			result, err := s.handleGetSecurityIncidentDryRunResult(context.Background(), incidentRequest(map[string]interface{}{"incident_id": "i", "org_id": org}))
 			if err != nil || result.IsError {
 				t.Fatal(result, err)
 			}
