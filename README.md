@@ -402,7 +402,7 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 | Tool | Description |
 |------|-------------|
 | `list_security_incidents` | List supply-chain security incidents visible to the current organization |
-| `get_security_incident` | Get a supply-chain security incident, including markers and impact state |
+| `get_security_incident` | Get a supply-chain security incident, including markers, impact state and the organization’s investigation (NOT_APPLICABLE, OPEN or CLOSED) |
 | `create_security_incident` | Create a draft security incident; requires operator permissions and `confirm=true` |
 | `update_security_incident` | Update editable security incident fields; requires operator permissions and `confirm=true` |
 | `add_security_incident_markers` | Add markers to a security incident; requires `confirm=true` |
@@ -411,11 +411,72 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 | `resolve_security_incident` | Resolve an active security incident; requires `confirm=true` |
 | `archive_security_incident` | Archive a security incident; requires `confirm=true` |
 | `create_security_incident_update` | Add a timeline update to a security incident; requires operator permissions and `confirm=true` |
-| `get_security_incident_findings` | Get customer-facing findings for a security incident in the current organization |
+| `get_security_incident_creation_approval` | `incident_id`. Operator only. Inspect creation approval and pending revisions. Null means no approval. A revoked approval is historical. |
+| `approve_security_incident_creation` | `incident_id`, reviewed `dry_run_scan_id`, boolean `confirm=true`. Operator only. Approve vulnerability creation for eligible environments. May trigger backfill. Separate from method approval and publication attestation. Freeze rules, markers and methods from scan through approval or rerun and review again. Requires the latest completed scan, unexpired (default 24 hours from creation). Newer pending or failed scans alone do not invalidate it. |
+| `revoke_security_incident_creation` | `incident_id`, boolean `confirm=true`. Operator only. Revoke creation approval while retaining approval history. |
+| `get_security_incident_review_items` | Operators inspect raw evidence for `incident_id`. For `alias_redirect_blocked_by_ticket_context`, the customer unlinks the duplicate ticket, then the operator runs `rerun_security_incident_impact_scan`. Neither step is automatic. |
+| `close_security_incident_investigation` | Requires Manage Security Incidents, `incident_id`, `disposition` (`no_compromise_found`, `remediated` or `accepted_risk`), `evidence` and boolean `confirm=true`. Closure for this organization cannot be undone and leaves inventory exposure unchanged. |
+| `get_security_incident_findings` | Get current organization findings with the API’s `actionableReason` and nullable `actionableFinding`. A match alone does not establish actionability. |
 | `suppress_security_incident_finding` | Suppress a security incident finding; requires `confirm=true` and a reason |
 | `rerun_security_incident_impact_scan` | Queue impact scanning for an active or resolved incident; requires `confirm=true` |
 | `dry_run_security_incident_impact_scan` | Queue a dry-run impact scan for an incident; requires `confirm=true` |
-| `get_security_incident_dry_run_result` | Get latest dry-run impact scan results |
+| `get_security_incident_dry_run_result` | Review the latest scan and explicitly supply its exact `scanId` only if completed, even with zero matches. No scan returns null. Pending and failed scans have their own IDs. Rerun and reconfirm stale or expired reviews. |
+
+#### Review a CPE version range
+
+CPE ranges are **preview-only** pending backend acceptance and named catalog review.
+Use an operator with manage permission and `confirm=true` for every mutation,
+including preview and comparison runs.
+
+1. Supply these marker fields to `add_security_incident_markers` in `markers`.
+   Use the returned normalized values and marker ID.
+
+   ```json
+   {
+     "marker_type": "component_identity",
+     "cpe": "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*",
+     "version_range": "vers:intdot/>=3.0.0|<3.0.16"
+   }
+   ```
+
+   Use a wildcard version with an intdot range. A later related CPE can supply the
+   installed version. Native deb/rpm/apk contexts, Go v prefixes, letter suffixes
+   and prereleases are unsupported. For exact CPE use a concrete version and omit
+   `version_range`. Debian PURL ranges still use `vers:deb/` on a versionless
+   `pkg:deb` PURL. Backend marker CSV uses `marker_type,cpe,version_range`.
+   MCP accepts CSV for comparison expectations only.
+
+2. Use `save_security_incident_rule_revision` to link the marker via `marker_ids`.
+   For this marker alone set `supported_match_methods` to `["cpe_range"]`.
+   With `conditions.distros` set to `["debian-12"]`, the example above and
+   `vers:intdot/3.0.0` are narrow. An open upper tail like `vers:intdot/>=3.0.0`
+   is always broad. Even a bounded range is broad if the current linked revision
+   lacks a release list or any alternative is unspecific, as in `["debian-12","debian"]`.
+   Distro matching still requires exact spelling.
+
+3. Run `preview_security_incident_draft_marker` with `incident_id`, `organization_ids`,
+   `cpe` and `version_range`. This unlinked preview takes no marker or revision ID.
+   A related candidate can be `unevaluable` with `broad_range_unreviewed` even for
+   a range that would be narrow on the linked revision. Inspect the completed run
+   with `get_security_incident_match_comparison` using `run_id`. For incident NDJSON
+   include `report_incident_id` and `include_report_content=true`. Samples are capped.
+   Reports can omit unchanged pairs and do not include nested evaluator evidence.
+
+4. Call `publish_security_incident_rule_revision` with the current `revision_id`
+   and explicit true attestations for `rule_evidence`, `marker_relevance`,
+   `match_methods` and `coverage_limits`. Only broad ranges require an additional
+   explicit `range_dry_run_reviewed=true` after reviewing the report. Missing review
+   returns `range_dry_run_review_missing`. Review edited broad revisions again.
+
+5. For an active or resolved incident, use `run_security_incident_match_comparison`
+   with `organization_ids` to compare the saved marker under published reviewed
+   rules. Inspect the results. Comparison cannot guarantee a match or authorize
+   finding creation. Draft, diagnostic and incident-subset runs cannot back approval.
+   Separate catalog approval requires a completed entitled full-catalog comparison
+   with reviewed expectations and preserved history. The tools
+   `approve_security_incident_match_method` and `revoke_security_incident_match_method`
+   take `match_method="cpe_range"` (GraphQL `CPE_RANGE`) independently of exact
+   `cpe`. Keep CPE ranges inactive until the pending reviews pass.
 
 ### Policies
 

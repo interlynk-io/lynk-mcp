@@ -16,8 +16,189 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/interlynk-io/lynk-mcp/internal/graphql"
 )
+
+func TestAddSecurityIncidentMarkers_PreservesVersionRangeErrors(t *testing.T) {
+	message := `Version range version_range_unparseable. Leading = in constraint "=1"; write exact versions without =. Example: vers:deb/>=1.0|<2.0.`
+	payload, _ := json.Marshal(map[string]interface{}{"addSecurityIncidentMarkers": map[string]interface{}{"errors": []string{message, "second complete error"}}})
+	gql := &fakeGraphQLExecutor{pages: []string{string(payload)}}
+	result, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+	if err != nil || !reflect.DeepEqual(result.Errors, []string{message, "second complete error"}) {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+func TestPublishSecurityIncidentRuleRevision_PreservesRangeReview(t *testing.T) {
+	for _, attestation := range []interface{}{nil, false, true} {
+		for _, message := range []string{"range_dry_run_review_missing", "match_methods_mismatch"} {
+			input := map[string]interface{}{"revisionId": "revision", "ruleEvidence": true, "markerRelevance": true, "matchMethods": true, "coverageLimits": true}
+			if attestation != nil {
+				input["rangeDryRunReviewed"] = attestation
+			}
+			payload, _ := json.Marshal(map[string]interface{}{"publishSecurityIncidentRuleRevision": map[string]interface{}{"errors": []string{message}}})
+			gql := &fakeGraphQLExecutor{pages: []string{string(payload)}}
+			result, err := (&Client{gql: gql}).PublishSecurityIncidentRuleRevision(context.Background(), input)
+			if err != nil || !reflect.DeepEqual(gql.requests[0]["input"], input) || !reflect.DeepEqual(result.Errors, []string{message}) {
+				t.Fatalf("input=%#v result=%#v err=%v", gql.requests, result, err)
+			}
+		}
+	}
+}
+
+func TestAddSecurityIncidentMarkers_PreservesCpeInput(t *testing.T) {
+	escaped := ` cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:literal\*\?:* `
+	empty := ""
+	inputs := []SecurityIncidentMarkerInput{{MarkerType: "component_identity", Cpe: &escaped}, {MarkerType: "component_identity", Cpe: &empty}, {MarkerType: "component_identity"}}
+	gql := &fakeGraphQLExecutor{pages: []string{`{"addSecurityIncidentMarkers":{"markers":[],"errors":[]}}`}}
+	if _, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", inputs); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(gql.requests[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var variables struct {
+		Markers []map[string]interface{} `json:"markers"`
+	}
+	if err := json.Unmarshal(encoded, &variables); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []map[string]interface{}{{"markerType": "component_identity", "cpe": escaped}, {"markerType": "component_identity", "cpe": ""}, {"markerType": "component_identity"}} {
+		if !reflect.DeepEqual(variables.Markers[i], want) {
+			t.Fatalf("marker %d = %#v, want %#v", i, variables.Markers[i], want)
+		}
+	}
+}
+
+func TestSecurityIncidentMarkers_MapsNullableCpeAndEvaluability(t *testing.T) {
+	for _, cpe := range []interface{}{nil, `cpe:2.3:a:vendor:product\:name:1.2.3:*:*:*:*:*:*:*`} {
+		for _, evaluable := range []bool{true, false} {
+			var reason interface{}
+			if !evaluable {
+				reason = "no_reviewed_rule"
+			}
+			payload, err := json.Marshal(map[string]interface{}{"markers": []interface{}{map[string]interface{}{"cpe": cpe, "evaluable": evaluable, "notEvaluableReason": reason}}, "errors": []string{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, operation := range []string{"securityIncident", "addSecurityIncidentMarkers", "withdrawSecurityIncidentMarkers"} {
+				gql := &fakeGraphQLExecutor{pages: []string{`{"` + operation + `":` + string(payload) + `}`}}
+				client := &Client{gql: gql}
+				var markers []SecurityIncidentMarker
+				switch operation {
+				case "securityIncident":
+					result, err := client.GetSecurityIncident(context.Background(), "incident")
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "addSecurityIncidentMarkers":
+					result, err := client.AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "withdrawSecurityIncidentMarkers":
+					result, err := client.WithdrawSecurityIncidentMarkers(context.Background(), "incident", []string{"marker"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				}
+				if len(markers) != 1 {
+					t.Fatalf("%s markers = %#v", operation, markers)
+				}
+				marker := markers[0]
+				var gotCpe, gotReason interface{}
+				if marker.Cpe != nil {
+					gotCpe = *marker.Cpe
+				}
+				if marker.NotEvaluableReason != nil {
+					gotReason = *marker.NotEvaluableReason
+				}
+				if gotCpe != cpe || marker.Evaluable != evaluable || gotReason != reason {
+					t.Fatalf("%s marker = %#v", operation, marker)
+				}
+				for _, field := range []string{"\n\t\tcpe\n", "evaluable", "notEvaluableReason"} {
+					if !strings.Contains(strings.ReplaceAll(gql.queries[0], "\t\t\t\t\t", "\t\t"), field) {
+						t.Errorf("%s query omits %q", operation, field)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestAddSecurityIncidentMarkers_MapsInputsErrorsAndSavedPurl(t *testing.T) {
+	tests := []struct {
+		name       string
+		inputs     []SecurityIncidentMarkerInput
+		response   string
+		wantErrors []string
+		wantPurls  []string
+	}{
+		{
+			name:   "validation_errors",
+			inputs: []SecurityIncidentMarkerInput{{MarkerType: "component_identity", Purl: "pkg:pypi/name-space/foo@1#sub"}},
+			response: `{"addSecurityIncidentMarkers":{"markers":null,"errors":[
+				"Purl unsupported_subpath. Remove the subpath from the package URL.",
+				"Purl prohibited_namespace. Remove the namespace because this package URL type prohibits it."
+			]}}`,
+			wantErrors: []string{
+				"Purl unsupported_subpath. Remove the subpath from the package URL.",
+				"Purl prohibited_namespace. Remove the namespace because this package URL type prohibits it.",
+			},
+		},
+		{
+			name: "saved_purls",
+			inputs: []SecurityIncidentMarkerInput{
+				{MarkerType: "component_identity", Purl: "pkg:deb/debian/package@1?Distro=debian-12&arch=amd64"},
+				{MarkerType: "component_identity", Purl: "pkg:npm/foo@1?vcs_url=git%2Bhttps://github.com/x/foo"},
+			},
+			response: `{"addSecurityIncidentMarkers":{"markers":[
+				{"id":"marker-1","markerType":"component_identity","purl":"pkg:deb/debian/package@1?arch=amd64&distro=debian-12"},
+				{"id":"marker-2","markerType":"component_identity","purl":"pkg:npm/foo@1?vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fx%2Ffoo"}
+			],"errors":[]}}`,
+			wantErrors: []string{},
+			wantPurls: []string{
+				"pkg:deb/debian/package@1?arch=amd64&distro=debian-12",
+				"pkg:npm/foo@1?vcs_url=git%2Bhttps:%2F%2Fgithub.com%2Fx%2Ffoo",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gql := &fakeGraphQLExecutor{pages: []string{tt.response}}
+			client := &Client{gql: gql}
+			result, err := client.AddSecurityIncidentMarkers(context.Background(), "incident-1", tt.inputs)
+			if err != nil {
+				t.Fatalf("AddSecurityIncidentMarkers returned error: %v", err)
+			}
+			wantVariables := map[string]interface{}{"securityIncidentId": "incident-1", "markers": tt.inputs}
+			if len(gql.requests) != 1 || !reflect.DeepEqual(gql.requests[0], wantVariables) {
+				t.Fatalf("requests = %#v, want one call with %#v", gql.requests, wantVariables)
+			}
+			if !reflect.DeepEqual(result.Errors, tt.wantErrors) {
+				t.Errorf("errors = %#v, want %#v", result.Errors, tt.wantErrors)
+			}
+			if len(result.Markers) != len(tt.wantPurls) {
+				t.Fatalf("markers = %#v, want %d saved markers", result.Markers, len(tt.wantPurls))
+			}
+			for i, marker := range result.Markers {
+				if marker.Purl != tt.wantPurls[i] {
+					t.Errorf("markers[%d].purl = %q, want saved value %q", i, marker.Purl, tt.wantPurls[i])
+				}
+			}
+		})
+	}
+}
 
 func TestUpdateSecurityIncident_MapsInputsAndResult(t *testing.T) {
 	gql := &fakeGraphQLExecutor{
@@ -83,7 +264,7 @@ func TestWithdrawSecurityIncidentMarkers_MapsInputsAndResults(t *testing.T) {
 					"markers": [
 						{
 							"id": "marker-1",
-							"markerType": "purl",
+							"markerType": "component_identity",
 							"purl": "pkg:npm/example@1.0.0",
 							"componentName": "",
 							"componentVersion": "",
@@ -262,6 +443,24 @@ func TestGetSecurityIncidentFindings_MapsNestedComponentContext(t *testing.T) {
 	}
 }
 
+func TestGetSecurityIncidentFindings_PreservesMatchedCpe(t *testing.T) {
+	gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":{"id":"incident","findings":[
+		{
+			"matchMethod":"cpe",
+			"matchedFields":{"cpe":"cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*","rule_revision_ids":["revision"]},
+			"component":{"version":"display"}
+		}
+	]}}`}}
+	result, err := (&Client{gql: gql}).GetSecurityIncidentFindings(context.Background(), SecurityIncidentFindingsInput{IncidentID: "incident"})
+	if err != nil || len(result.Findings) != 1 {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+	want := map[string]interface{}{"cpe": "cpe:2.3:a:openssl:openssl:3.0.1:*:*:*:*:*:*:*", "rule_revision_ids": []interface{}{"revision"}}
+	if !strings.Contains(gql.queries[0], "matchedFields") || !reflect.DeepEqual(result.Findings[0].MatchedFields, want) {
+		t.Fatalf("findings=%#v", result.Findings)
+	}
+}
+
 func TestSuppressSecurityIncidentFinding_MapsInputsAndFinding(t *testing.T) {
 	gql := &fakeGraphQLExecutor{
 		pages: []string{
@@ -298,5 +497,167 @@ func TestSuppressSecurityIncidentFinding_MapsInputsAndFinding(t *testing.T) {
 	}
 	if result.Finding == nil || result.Finding.Status != "suppressed" {
 		t.Fatalf("unexpected finding: %#v", result.Finding)
+	}
+}
+
+func TestAddSecurityIncidentMarkers_PreservesCpeValidationErrors(t *testing.T) {
+	messages := []string{
+		"Cpe unparseable_cpe. Enter a CPE 2.3 formatted string with 13 colon-separated components; escape literal colons as \\:.",
+		"Cpe unsupported_cpe_format. CPE 2.2 URIs are not supported; use the CPE 2.3 formatted string.",
+		"Cpe cpe_pattern_not_exact. Remove wildcard characters; exact indicators allow only a whole-field * (ANY) or - (NA).",
+		"Cpe cpe_part_invalid. Use part a, o, or h.",
+		"Cpe cpe_identity_missing. Enter a concrete vendor and product.",
+		"Cpe cpe_version_not_exact. Enter a concrete version; use range rules for version ranges.",
+		"Cpe cpe_with_purl. Author the CPE and the package URL as separate markers.",
+		"Cpe cpe_with_name_version. Remove the component name and version; a CPE marker matches by CPE only.",
+		"Cpe cpe_marker_type_invalid. Use marker type component_identity for CPE markers.",
+		"Cpe invalid_cpe_escape. Escape only punctuation with \\; letters and digits cannot be escaped.",
+	}
+	payload, err := json.Marshal(map[string]interface{}{"addSecurityIncidentMarkers": map[string]interface{}{"errors": messages}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gql := &fakeGraphQLExecutor{pages: []string{string(payload)}}
+	result, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+	if err != nil || !reflect.DeepEqual(result.Errors, messages) {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+func TestAddSecurityIncidentMarkers_PreservesVersionRangeInput(t *testing.T) {
+	escaped := ` vers:deb/>=1%3A1|<1%3A2 `
+	empty := ""
+	cpe, intdot := "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*", "vers:intdot/>=3.0.0|<3.0.16"
+	inputs := []SecurityIncidentMarkerInput{
+		{MarkerType: "component_identity", Cpe: &cpe, VersionRange: &intdot},
+		{MarkerType: "component_identity", VersionRange: &escaped},
+		{MarkerType: "component_identity", VersionRange: &empty},
+		{MarkerType: "component_identity"},
+	}
+	gql := &fakeGraphQLExecutor{pages: []string{`{"addSecurityIncidentMarkers":{"markers":[],"errors":[]}}`}}
+	if _, err := (&Client{gql: gql}).AddSecurityIncidentMarkers(context.Background(), "incident", inputs); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(gql.requests[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var variables struct {
+		Markers []map[string]interface{} `json:"markers"`
+	}
+	if err := json.Unmarshal(encoded, &variables); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []map[string]interface{}{
+		{"markerType": "component_identity", "cpe": cpe, "versionRange": intdot},
+		{"markerType": "component_identity", "versionRange": escaped},
+		{"markerType": "component_identity", "versionRange": ""},
+		{"markerType": "component_identity"},
+	} {
+		if !reflect.DeepEqual(variables.Markers[i], want) {
+			t.Fatalf("marker %d = %#v, want %#v", i, variables.Markers[i], want)
+		}
+	}
+}
+
+func TestSecurityIncidentMarkers_MapsNullableVersionRangeAndEvaluability(t *testing.T) {
+	for _, versionRange := range []interface{}{nil, `vers:deb/>=1:1|<1:2`} {
+		for _, evaluable := range []bool{true, false} {
+			var reason interface{}
+			if !evaluable {
+				reason = "no_reviewed_rule"
+			}
+			payload, err := json.Marshal(map[string]interface{}{"markers": []interface{}{map[string]interface{}{"versionRange": versionRange, "evaluable": evaluable, "notEvaluableReason": reason}}, "errors": []string{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, operation := range []string{"securityIncident", "addSecurityIncidentMarkers", "withdrawSecurityIncidentMarkers"} {
+				gql := &fakeGraphQLExecutor{pages: []string{`{"` + operation + `":` + string(payload) + `}`}}
+				client := &Client{gql: gql}
+				var markers []SecurityIncidentMarker
+				switch operation {
+				case "securityIncident":
+					result, err := client.GetSecurityIncident(context.Background(), "incident")
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "addSecurityIncidentMarkers":
+					result, err := client.AddSecurityIncidentMarkers(context.Background(), "incident", nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				case "withdrawSecurityIncidentMarkers":
+					result, err := client.WithdrawSecurityIncidentMarkers(context.Background(), "incident", []string{"marker"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					markers = result.Markers
+				}
+				if len(markers) != 1 {
+					t.Fatalf("%s markers = %#v", operation, markers)
+				}
+				marker := markers[0]
+				var gotVersionRange, gotReason interface{}
+				if marker.VersionRange != nil {
+					gotVersionRange = *marker.VersionRange
+				}
+				if marker.NotEvaluableReason != nil {
+					gotReason = *marker.NotEvaluableReason
+				}
+				if gotVersionRange != versionRange || marker.Evaluable != evaluable || gotReason != reason {
+					t.Fatalf("%s marker = %#v", operation, marker)
+				}
+				for _, field := range []string{"\n\t\tversionRange\n", "evaluable", "notEvaluableReason"} {
+					if !strings.Contains(strings.ReplaceAll(gql.queries[0], "\t\t\t\t\t", "\t\t"), field) {
+						t.Errorf("%s query omits %q", operation, field)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestSecurityIncident_ReviewAndClosureDocuments(t *testing.T) {
+	gql := &fakeGraphQLExecutor{pages: []string{`{"securityIncident":null}`, `{"closeSecurityIncidentInvestigation":{"errors":["Not authorized","second"],"investigation":null}}`}}
+	c := &Client{gql: gql}
+	review, err := c.GetSecurityIncidentReviewItems(context.Background(), "i")
+	if err != nil || review != nil {
+		t.Fatalf("review=%v err=%v", review, err)
+	}
+	closed, err := c.CloseSecurityIncidentInvestigation(context.Background(), CloseSecurityIncidentInvestigationInput{IncidentID: "i", Disposition: "accepted_risk", Evidence: " raw "})
+	if err != nil || closed.Investigation != nil || !reflect.DeepEqual(closed.Errors, []string{"Not authorized", "second"}) {
+		t.Fatalf("close=%v err=%v", closed, err)
+	}
+	want := []map[string]interface{}{{"id": "i"}, {"incidentId": "i", "disposition": "accepted_risk", "evidence": " raw "}}
+	if !reflect.DeepEqual(gql.requests, want) {
+		t.Fatal(gql.requests)
+	}
+	for i, doc := range []string{
+		`query SecurityIncidentReviewItems($id: Uuid!) { securityIncident(id: $id) { id findingReviewItems } }`,
+		`mutation CloseSecurityIncidentInvestigation($incidentId: Uuid!, $disposition: String!, $evidence: String!) {
+ closeSecurityIncidentInvestigation(input: { incidentId: $incidentId, disposition: $disposition, evidence: $evidence }) {
+ errors investigation { status closedAt closedBy disposition evidence } } }`,
+	} {
+		if !reflect.DeepEqual(strings.Fields(gql.queries[i]), strings.Fields(doc)) {
+			t.Fatal(gql.queries[i])
+		}
+	}
+}
+
+func TestSecurityIncident_IsolatesSelections(t *testing.T) {
+	for _, doc := range []string{graphql.SecurityIncidentsQuery, graphql.SecurityIncidentCreateMutation, graphql.SecurityIncidentUpdateMutation, graphql.SecurityIncidentPublishMutation, graphql.SecurityIncidentSuppressFindingMutation, graphql.SecurityIncidentQuery, graphql.SecurityIncidentFindingsQuery} {
+		if strings.Contains(doc, "findingReviewItems") || strings.Contains(doc, "investigation") != (doc == graphql.SecurityIncidentQuery) {
+			t.Fatal(doc)
+		}
+		for _, field := range []string{"actionableReason", "actionableFinding { id }", "actionableFindings { id }"} {
+			if strings.Contains(doc, field) != (doc == graphql.SecurityIncidentFindingsQuery) {
+				t.Fatalf("unexpected selection for %q in query %s", field, doc)
+			}
+		}
+	}
+	if !strings.Contains(graphql.SecurityIncidentQuery, "orgImpactState { investigation { status closedAt closedBy disposition evidence } }") {
+		t.Fatal("missing detail fields")
 	}
 }
