@@ -16,6 +16,7 @@ package mcp
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/interlynk-io/lynk-mcp/internal/api"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -70,6 +71,7 @@ type lynkClient interface {
 	GetTicketingStatus(ctx context.Context, input api.TicketingStatusInput) (*api.TicketingStatus, error)
 	ListLicenses(ctx context.Context, input api.ListLicensesInput) (*api.LicensesResult, error)
 	GetEnvironment(ctx context.Context, id string) (*api.Environment, error)
+	GetPlatformNotices(ctx context.Context) (*api.PlatformNotices, error)
 }
 
 // Server is the MCP server for Lynk API
@@ -77,6 +79,9 @@ type Server struct {
 	client lynkClient
 	logger *zap.Logger
 	mcp    *server.MCPServer
+
+	// platformNoticesChecked is set by the first tool call, which fetches the platform notices.
+	platformNoticesChecked atomic.Bool
 }
 
 // NewServer creates a new MCP server
@@ -92,6 +97,7 @@ func NewServer(client *api.Client, logger *zap.Logger) *Server {
 		"1.0.0",
 		server.WithToolCapabilities(true),
 		server.WithResourceCapabilities(true, false),
+		server.WithToolHandlerMiddleware(s.platformNoticeMiddleware),
 	)
 
 	s.mcp = mcpServer
