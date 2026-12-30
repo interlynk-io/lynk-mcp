@@ -70,6 +70,14 @@ type lynkClient interface {
 	GetTicketingStatus(ctx context.Context, input api.TicketingStatusInput) (*api.TicketingStatus, error)
 	ListLicenses(ctx context.Context, input api.ListLicensesInput) (*api.LicensesResult, error)
 	GetEnvironment(ctx context.Context, id string) (*api.Environment, error)
+	CanManagePlatformNotices(ctx context.Context) (bool, error)
+	ListManagedPlatformNotices(ctx context.Context, first int, after string) (*api.ManagedPlatformNoticesResult, error)
+	GetManagedPlatformNotice(ctx context.Context, id string) (*api.ManagedPlatformNotice, error)
+	CreatePlatformNotice(ctx context.Context, kind string, fields map[string]interface{}) (*api.PlatformNoticeMutationResult, error)
+	UpdatePlatformNotice(ctx context.Context, id string, fields map[string]interface{}) (*api.PlatformNoticeMutationResult, error)
+	PublishPlatformNotice(ctx context.Context, id string) (*api.PlatformNoticeMutationResult, error)
+	WithdrawPlatformNotice(ctx context.Context, id string) (*api.PlatformNoticeMutationResult, error)
+	DeletePlatformNotice(ctx context.Context, id string) (*api.PlatformNoticeMutationResult, error)
 }
 
 // Server is the MCP server for Lynk API
