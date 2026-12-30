@@ -417,6 +417,10 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 | `dry_run_security_incident_impact_scan` | Queue a dry-run impact scan for an incident; requires `confirm=true` |
 | `get_security_incident_dry_run_result` | Get latest dry-run impact scan results |
 
+### Platform Notices
+
+On the first tool call of a session, lynk-mcp reads Interlynk's visible platform notices (scheduled maintenance and announcements) and puts them before that tool's result, marked for the assistant to pass on to you. Times are in UTC. If the notices can't be read, the tool call works as usual and shows no notice.
+
 ### Policies
 
 | Tool | Description |
