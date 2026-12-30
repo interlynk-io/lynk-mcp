@@ -15,8 +15,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/interlynk-io/lynk-mcp/internal/api"
 	"github.com/interlynk-io/lynk-mcp/internal/config"
@@ -25,6 +27,10 @@ import (
 	"go.uber.org/zap"
 	"sigs.k8s.io/release-utils/version"
 )
+
+// operatorCheckTimeout bounds the startup check for operator tools, so a slow API delays the
+// server by at most this long.
+const operatorCheckTimeout = 5 * time.Second
 
 func main() {
 	rootCmd := &cobra.Command{
@@ -170,6 +176,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 	// Create and start MCP server
 	server := mcp.NewServer(client, logger)
+
+	// Operator tools are added before serving, so they are in the first tools/list.
+	operatorCtx, cancel := context.WithTimeout(cmd.Context(), operatorCheckTimeout)
+	server.RegisterOperatorTools(operatorCtx)
+	cancel()
 
 	logger.Info("starting MCP server", zap.String("endpoint", cfg.API.Endpoint))
 

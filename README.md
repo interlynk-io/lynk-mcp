@@ -439,6 +439,22 @@ Use `component_vuln_custom_field_attributes` on `update_component_vex` or `bulk_
 |------|-------------|
 | `list_licenses` | List licenses with filtering |
 
+### Platform Notice Management (Interlynk operators)
+
+These tools appear only when the token belongs to an admin of the Interlynk operator organization (`canManagePlatformNotices`), checked once when the server starts.
+
+| Tool | Description |
+|------|-------------|
+| `list_platform_notices` | List every maintenance notice and announcement in any status, newest first |
+| `get_platform_notice` | Get one notice with its creator and audit trail |
+| `create_platform_notice` | Save a draft notice; requires `confirm=true` |
+| `update_platform_notice` | Edit a draft or published notice; omitted fields stay unchanged, fields in `clear` (or sent as null) are cleared; requires `confirm=true` |
+| `publish_platform_notice` | Publish a draft to every customer; requires `confirm=true` |
+| `withdraw_platform_notice` | Cancel a maintenance or take down an announcement; requires `confirm=true` |
+| `delete_platform_notice` | Delete a draft; requires `confirm=true` |
+
+Field errors from the API are returned unchanged, naming the input (for example `endsAt`) and its message.
+
 ## Available Resources
 
 | Resource URI | Description |
